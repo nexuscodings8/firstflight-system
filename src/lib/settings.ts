@@ -28,6 +28,8 @@ async function read<T>(key: string, fallback: T): Promise<T> {
 }
 
 export const getOffice = () => read<Office>("office", DEFAULT_OFFICE);
+/** For the footers: never lets a database hiccup take down the page; falls back to the default office details. */
+export const getOfficeSafe = () => getOffice().catch(() => DEFAULT_OFFICE);
 export const getRefundPolicy = (service: string) => read<RefundPolicy>(`refund_policy:${service}`, DEFAULT_POLICY);
 export async function getRefundPolicies() {
   return Object.fromEntries(await Promise.all(SERVICES.map(async (sv) => [sv, await getRefundPolicy(sv)] as const))) as Record<Service, RefundPolicy>;

@@ -50,7 +50,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     body = (
       <section className="card p-5">
         <h2 className="text-xl">Office details</h2>
-        <p className="mt-1 text-sm muted">Used in appointment invitations and contracts.{!o.confirmed && " These are placeholders: enter FIRST FLIGHT's real address and Google Maps link."}</p>
+        <p className="mt-1 text-sm muted">Used in appointment invitations, contracts and the Location in the website and dashboard footers.{!o.confirmed && " These are placeholders: enter FIRST FLIGHT's real address and Google Maps link."}</p>
         <ActionForm action={saveOffice} submit="Save office details" resetOnSuccess={false} className="mt-3 grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2"><label className="label" htmlFor="o-a">Address</label><input id="o-a" name="address" defaultValue={o.address} className="input" required /></div>
           <div className="sm:col-span-2"><label className="label" htmlFor="o-m">Google Maps link</label><input id="o-m" name="mapsUrl" type="url" defaultValue={o.mapsUrl} className="input" required /></div>

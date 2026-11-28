@@ -341,3 +341,17 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     await c.close(); await a.close(); await f.close(); await k2.close(); await other.close();
   });
 });
+
+test("footer: the office location from Settings is shown on the website and in the dashboards", async ({ browser, page }) => {
+  const a = await as(browser, "admin@firstflight.test");
+  await a.page.goto("/staff/settings");
+  const address = await a.page.getByLabel("Address").inputValue();
+  const maps = await a.page.getByLabel("Google Maps link").inputValue();
+  await expect(a.page.getByTestId("shell-location")).toContainText(address);
+  await a.close();
+  await page.goto("/");
+  const loc = page.getByTestId("footer-location");
+  await expect(loc.getByRole("heading", { name: "Location" })).toBeVisible();
+  await expect(loc).toContainText(address);
+  await expect(loc.getByRole("link", { name: "Open in Google Maps" })).toHaveAttribute("href", maps);
+});

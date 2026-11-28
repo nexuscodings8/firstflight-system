@@ -8,6 +8,7 @@ import { SideNav, type NavItem } from "./side-nav";
 import { FlashHost } from "../flash";
 import { LiveNotifications } from "../live-notifications";
 import { nowMs } from "@/lib/finance";
+import { getOfficeSafe } from "@/lib/settings";
 
 /** Layout shared by the client portal and the staff dashboard: top bar, navy sidebar (tabs on phones), content. */
 
@@ -31,7 +32,10 @@ export function AppShell({ subtitle, roleLabel, name, home, items, children }: {
       </header>
       <div className="lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
         <Suspense fallback={<div className="bg-[#0d2a66] lg:min-h-screen" />}><SideNav items={items} name={name} roleLabel={roleLabel} /></Suspense>
-        <div id="content" className="min-w-0 px-4 pb-14 pt-6 sm:px-[max(2rem,3vw)]">{children}</div>
+        <div className="min-w-0">
+          <div id="content" className="px-4 pb-14 pt-6 sm:px-[max(2rem,3vw)]">{children}</div>
+          <Suspense fallback={null}><ShellFooter /></Suspense>
+        </div>
         <FlashHost />
         <LiveNotifications since={nowMs()} />
       </div>
@@ -53,3 +57,13 @@ export function Kpi({ label, value, icon, tone = 0, href }: { label: string; val
 }
 
 export const KpiRow = ({ children }: { children: React.ReactNode }) => <div className="grid grid-cols-2 gap-3 sm:[grid-template-columns:repeat(auto-fit,minmax(14.5em,1fr))]">{children}</div>;
+
+/** Dashboard footer: the office location set in Settings → Office. */
+async function ShellFooter() {
+  const office = await getOfficeSafe();
+  return (
+    <footer className="border-t border-line px-4 py-4 text-sm muted sm:px-[max(2rem,3vw)]" data-testid="shell-location">
+      <span className="font-semibold text-ink">Location:</span> {office.address}{office.hours ? ` · ${office.hours}` : ""} · <a className="font-semibold text-brand underline" href={office.mapsUrl} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
+    </footer>
+  );
+}

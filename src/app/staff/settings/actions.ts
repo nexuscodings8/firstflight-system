@@ -19,6 +19,7 @@ export async function saveOffice(_: SetState, fd: FormData): Promise<SetState> {
   const before = await getOffice();
   await saveSetting("office", v, me.id);
   await logActivity(db, { actorId: me.id, action: "settings.office", entityType: "settings", entityId: "office", summary: `${me.name} updated the office details`, changes: { office: [before, v] } });
+  revalidatePath("/", "layout"); // the footer shows the office location everywhere
   revalidatePath("/staff/settings");
   return { ok: "Office details saved. New appointment invitations use them." };
 }
