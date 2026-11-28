@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, isNull } from "drizzle-orm";
 import { db, schema as s } from "@/db";
+import { mineWhere } from "@/lib/notices";
 import { requireUser } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
 import { markNotificationsRead } from "@/app/staff/actions";
@@ -11,8 +12,8 @@ export const metadata = { title: "Notifications" };
 export default async function Notifications() {
   const user = await requireUser(["CLIENT"], "/portal/notifications");
   const [rows, unread] = await Promise.all([
-    db.select().from(s.notifications).where(eq(s.notifications.userId, user.id)).orderBy(desc(s.notifications.createdAt)).limit(100),
-    db.select({ id: s.notifications.id }).from(s.notifications).where(and(eq(s.notifications.userId, user.id), isNull(s.notifications.readAt))),
+    db.select().from(s.notifications).where(mineWhere(user)).orderBy(desc(s.notifications.createdAt)).limit(100),
+    db.select({ id: s.notifications.id }).from(s.notifications).where(and(mineWhere(user), isNull(s.notifications.readAt))),
   ]);
   return (
     <div className="grid gap-4">

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, eq, ilike, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNull, notInArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { STAGES, STAGE_LABEL, SERVICE_LABEL, date, label, money } from "@/lib/format";
@@ -17,7 +17,7 @@ export default async function StaffApplications({ searchParams }: { searchParams
   const stage = STAGES.includes(sp.stage as (typeof STAGES)[number]) ? (sp.stage as (typeof STAGES)[number]) : undefined;
   const closed = sp.status === "closed";
   const q = (sp.q ?? "").trim().slice(0, 60);
-  const w: SQL[] = [closed ? ne(s.applications.status, "ACTIVE") : eq(s.applications.status, "ACTIVE")];
+  const w: SQL[] = [closed ? notInArray(s.applications.status, ["ACTIVE", "ON_HOLD"]) : inArray(s.applications.status, ["ACTIVE", "ON_HOLD"])];
   if (user.role === "CONSULTANT") w.push(eq(s.applications.consultantId, user.id));
   if (stage) w.push(eq(s.applications.stage, stage));
   if (sp.unassigned === "1") w.push(isNull(s.applications.consultantId));

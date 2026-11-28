@@ -3,18 +3,19 @@ import Link from "next/link";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { PAYMENT_METHOD_LABEL } from "@/lib/finance";
 import { date, dateTime, money } from "@/lib/format";
-import { KIND_LABEL, OPEN_STATES, STATE_BADGE } from "@/lib/refunds";
+import { KIND_LABEL, OPEN_STATES, REFUND_STAFF_TODO, STATE_BADGE } from "@/lib/refunds";
 import { ActionForm } from "@/components/action-form";
 import { Empty } from "@/components/cards";
 import { RefundTrack } from "@/components/refund-track";
-import { adminDecision, completeRefund, consultantReview, financeReview, startRefundPayment } from "../finance/refund-actions";
+import { adminDecision, consultantReview, financeReview } from "../finance/refund-actions";
+import { RefundStaffActions, RefundStaffDetails } from "@/components/refund-staff-card";
 
 export const metadata = { title: "Refunds and reapplications" };
 
-// Which states each role acts on. Consultants only ever see requests on their own applications, without amounts.
-const MINE: Record<string, string[]> = { CONSULTANT: ["SUBMITTED"], FINANCE: ["FINANCE_REVIEW", "APPROVED", "PROCESSING"], ADMIN: ["SUBMITTED", "ADMIN_APPROVAL"] };
+// Which states each role acts on. Refunds are decided by Finance or an administrator; consultants review
+// reapplications and only ever see requests on their own applications, without amounts.
+const MINE: Record<string, string[]> = { CONSULTANT: ["SUBMITTED"], FINANCE: [...REFUND_STAFF_TODO, "FINANCE_REVIEW"], ADMIN: [...REFUND_STAFF_TODO, "SUBMITTED", "ADMIN_APPROVAL"] };
 
 export default async function Refunds({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const user = await requireUser(["CONSULTANT", "FINANCE", "ADMIN"], "/staff/refunds");
@@ -27,7 +28,7 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
   if (myApps) where.push(inArray(s.refundRequests.applicationId, myApps.length ? myApps : ["-"]));
   const rows = await db.query.refundRequests.findMany({
     where: and(...where), orderBy: [desc(s.refundRequests.createdAt)], limit: 200,
-    with: { application: { columns: { id: true, reference: true, consultantId: true } }, client: { columns: { name: true, email: true, phone: true } }, invoice: { columns: { number: true, description: true, amount: true, currency: true } } },
+    with: { initialDecidedBy: { columns: { name: true } }, formReviewedBy: { columns: { name: true } }, application: { columns: { id: true, reference: true, consultantId: true } }, client: { columns: { name: true, email: true, phone: true } }, invoice: { columns: { number: true, description: true, amount: true, currency: true } } },
   });
   const tabs = [["todo", "Waiting for me"], ["open", "All open"], ["done", "Completed or rejected"]] as const;
   return (
@@ -35,7 +36,7 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[clamp(26px,3vw,36px)]">Refunds and reapplications</h1>
-          <p className="mt-1 max-w-3xl text-sm muted">Submitted → consultant review → Finance review → admin approval → payment processing → completed. Consultants can&apos;t approve or pay refunds; only an administrator approves, and only Finance records the payout.</p>
+          <p className="mt-1 max-w-3xl text-sm muted"><strong>Refunds:</strong> request (application suspended) → initial review by Finance or an administrator → accepted: the client uploads the signed refund form → final review with deductions and payment schedule → payment processing → completed with a refund confirmation. <strong>Reapplications:</strong> consultant review → Finance review → admin approval. Consultants never approve or pay refunds.</p>
         </div>
         <nav aria-label="Filter requests" className="flex gap-1 text-sm">{tabs.map(([k, l]) => <Link key={k} href={`/staff/refunds?show=${k}`} aria-current={tab === k ? "page" : undefined} className={`rounded-lg px-3 py-1.5 font-medium ${tab === k ? "bg-brand text-white" : "bg-white hover:bg-mist"}`}>{l}</Link>)}</nav>
       </div>
@@ -44,7 +45,7 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
         const cur = r.currency ?? "USD";
         const canConsult = r.state === "SUBMITTED" && (user.role === "ADMIN" || (consultant && r.application.consultantId === user.id));
         return (
-          <article key={r.id} className="card p-5" data-testid="refund-card">
+          <article key={r.id} id={r.id} className="card p-5" data-testid="refund-card" data-state={r.state}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="font-semibold">{r.reference} · {KIND_LABEL[r.kind]} · {r.client.name}</p>
@@ -56,20 +57,12 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
             <p className="mt-3 whitespace-pre-line text-sm"><span className="font-semibold">Reason:</span> {r.reason}</p>
             {r.declarationName && <p className="text-sm"><span className="muted">Signed by:</span> {r.declarationName}{r.formSubmittedAt ? `, ${dateTime(r.formSubmittedAt)}` : ""}</p>}
             {r.formKey && <a className="mt-1 inline-block text-sm font-semibold text-brand underline" href={`/staff/viewer/refund/${r.id}`}>{r.source === "PAPER" ? "View the signed paper form" : "View the supporting document"}</a>}
-            {!consultant && r.kind === "REFUND" && (
-              <dl className="mt-3 grid gap-x-6 gap-y-1 rounded-xl bg-mist p-3 text-sm sm:grid-cols-2">
-                <div><dt className="inline muted">Paid on the invoice: </dt><dd className="inline font-semibold">{money(r.amountPaid, cur) ?? "-"}</dd></div>
-                <div><dt className="inline muted">Asked for: </dt><dd className="inline font-semibold">{money(r.amountRequested, cur) ?? "-"}</dd></div>
-                <div><dt className="inline muted">Refund by: </dt><dd className="inline font-semibold">{r.payoutMethod ? PAYMENT_METHOD_LABEL[r.payoutMethod] : "-"}</dd></div>
-                <div><dt className="inline muted">Account: </dt><dd className="inline font-semibold">{r.accountName ?? "-"} · {r.accountDetails ?? "-"}</dd></div>
-                {r.paymentReference && <div><dt className="inline muted">Client&apos;s payment reference: </dt><dd className="inline font-semibold">{r.paymentReference}</dd></div>}
-                {r.amountApproved && <div><dt className="inline muted">Finance recommends: </dt><dd className="inline font-semibold">{money(r.amountApproved, cur)}</dd></div>}
-              </dl>
-            )}
+            {r.kind === "REFUND" && <RefundStaffDetails r={r} money={!consultant} />}
             {r.consultantNote && <p className="mt-2 text-sm"><span className="font-semibold">Consultant:</span> {r.consultantNote}</p>}
             {!consultant && r.financeNote && <p className="mt-1 text-sm"><span className="font-semibold">Finance:</span> {r.financeNote}</p>}
             {r.adminNote && <p className="mt-1 text-sm"><span className="font-semibold">Decision:</span> {r.adminNote}{r.reapplyMode ? ` (${r.reapplyMode === "CONTINUE" ? "continue the same application" : "start a new application"})` : ""}</p>}
-            {r.state === "COMPLETED" && r.kind === "REFUND" && !consultant && <p className="mt-2 text-sm font-semibold text-emerald-700">Paid {money(r.paidAmount, cur)} on {date(r.paidAt)} by {r.payoutMethod ? PAYMENT_METHOD_LABEL[r.payoutMethod] : ""}, reference {r.paidReference}.</p>}
+            {r.state === "COMPLETED" && r.kind === "REFUND" && !consultant && <p className="mt-2 text-sm font-semibold text-emerald-700">Refunded {money(r.paidAmount, cur)} on {date(r.paidAt)}, reference {r.paidReference}.</p>}
+            {r.kind === "REFUND" && !consultant && <RefundStaffActions r={r} />}
 
             <div className="mt-3 grid gap-3 lg:grid-cols-2">
               {canConsult && (
@@ -97,18 +90,6 @@ export default async function Refunds({ searchParams }: { searchParams: Promise<
                   <label className="sr-only" htmlFor={`ad-${d}-${r.id}`}>Note to the client</label><textarea id={`ad-${d}-${r.id}`} name="note" rows={2} className="input text-sm" placeholder={d === "approve" ? "Note to the client" : "Reason (shown to the client)"} />
                 </ActionForm>
               ))}
-              {r.state === "APPROVED" && user.role !== "CONSULTANT" && (
-                <ActionForm action={startRefundPayment} submit="Start processing the payment" className="grid"><input type="hidden" name="refundId" value={r.id} /></ActionForm>
-              )}
-              {r.state === "PROCESSING" && user.role !== "CONSULTANT" && (
-                <ActionForm action={completeRefund} submit="Record refund as paid" className="grid gap-2 sm:grid-cols-2">
-                  <input type="hidden" name="refundId" value={r.id} />
-                  <div><label className="label" htmlFor={`pa-${r.id}`}>Amount paid ({cur})</label><input id={`pa-${r.id}`} name="amount" defaultValue={Number(r.amountApproved ?? 0)} inputMode="decimal" className="input" required /></div>
-                  <div><label className="label" htmlFor={`pm-${r.id}`}>Paid by</label><select id={`pm-${r.id}`} name="method" className="input" defaultValue={r.payoutMethod ?? "MOBILE_MONEY"}><option value="MOBILE_MONEY">Mobile money</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option></select></div>
-                  <div><label className="label" htmlFor={`pr-${r.id}`}>Transfer reference</label><input id={`pr-${r.id}`} name="reference" className="input" required maxLength={80} /></div>
-                  <div><label className="label" htmlFor={`pd-${r.id}`}>Date paid</label><input id={`pd-${r.id}`} name="paidAt" type="date" className="input" required /></div>
-                </ActionForm>
-              )}
             </div>
           </article>
         );

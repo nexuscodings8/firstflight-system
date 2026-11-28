@@ -1,18 +1,19 @@
 // Notifications shown inside the section they're about (Payments, Contracts, Visa processing…), with date, time,
 // read/unread state and a link. The notification center still lists everything.
 import Link from "next/link";
-import { and, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, gte, inArray, isNull, or } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import type { CurrentUser } from "@/lib/auth";
 import { sectionOf, applicationOf, type Section } from "@/lib/notice-sections";
 import { dateTime } from "@/lib/format";
 import { markNoticesRead } from "@/app/notice-actions";
+import { mineWhere } from "@/lib/notices";
 
 /** Notifications older than this aren't repeated in the sections (the notification center keeps them all). */
 const daysBack = (n: number) => new Date(new Date().getTime() - n * 86_400_000);
 
 export async function SectionNotices({ user, sections, applicationId, path, limit = 4 }: { user: CurrentUser; sections: Section[]; applicationId?: string; path: string; limit?: number }) {
-  const mine = user.role === "CLIENT" ? eq(s.notifications.userId, user.id) : or(eq(s.notifications.userId, user.id), and(isNull(s.notifications.userId), eq(s.notifications.role, user.role)));
+  const mine = mineWhere(user);
   const since = daysBack(60);
   const rows = (await db.select().from(s.notifications).where(and(mine, gte(s.notifications.createdAt, since), or(inArray(s.notifications.section, sections), isNull(s.notifications.section)))).orderBy(desc(s.notifications.createdAt)).limit(200))
     .filter((n) => sections.includes((n.section as Section | null) ?? sectionOf(n.link, n.title)))

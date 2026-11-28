@@ -34,6 +34,15 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string; i
     if (!r?.formKey || !(canViewApplication(user, r.application))) return nf;
     return fileResponse(r.formKey, r.formName ?? "refund-form.pdf", mimeOf(r.formName ?? "x.pdf"), inline);
   }
+  if (kind === "refund-signed" || kind === "refund-doc") {
+    // The client's signed refund form and supporting documents carry payout details: the client, Finance and
+    // administrators only.
+    const r = await db.query.refundRequests.findFirst({ where: eq(s.refundRequests.id, id) });
+    if (!r || !(user.role === "FINANCE" || user.role === "ADMIN" || (user.role === "CLIENT" && r.clientId === user.id))) return nf;
+    if (kind === "refund-signed") return r.signedFormKey ? fileResponse(r.signedFormKey, r.signedFormName ?? "signed-refund-form.pdf", mimeOf(r.signedFormName ?? "x.pdf"), inline) : nf;
+    const d = (r.supportingDocs ?? [])[Number(url.searchParams.get("i"))];
+    return d ? fileResponse(d.key, d.name, d.mime || mimeOf(d.name), inline) : nf;
+  }
   if (kind === "amendment") {
     const a = await db.query.amendmentRequests.findFirst({ where: eq(s.amendmentRequests.id, id), with: { application: appCols } });
     if (!a?.attachmentKey || !canViewApplication(user, a.application)) return nf;

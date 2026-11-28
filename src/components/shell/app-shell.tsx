@@ -6,6 +6,8 @@ import { Icon } from "../icons";
 import { SideNav, type NavItem } from "./side-nav";
 
 import { FlashHost } from "../flash";
+import { LiveNotifications } from "../live-notifications";
+import { nowMs } from "@/lib/finance";
 
 /** Layout shared by the client portal and the staff dashboard: top bar, navy sidebar (tabs on phones), content. */
 
@@ -31,6 +33,7 @@ export function AppShell({ subtitle, roleLabel, name, home, items, children }: {
         <Suspense fallback={<div className="bg-[#0d2a66] lg:min-h-screen" />}><SideNav items={items} name={name} roleLabel={roleLabel} /></Suspense>
         <div id="content" className="min-w-0 px-4 pb-14 pt-6 sm:px-[max(2rem,3vw)]">{children}</div>
         <FlashHost />
+        <LiveNotifications since={nowMs()} />
       </div>
     </div>
   );

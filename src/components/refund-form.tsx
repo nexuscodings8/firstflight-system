@@ -1,15 +1,12 @@
 // The refund / reapplication form: the client's online version, or the staff version for a signed paper form.
 import { submitRefund } from "@/app/portal/request-actions";
 import { recordPaperRefund } from "@/app/staff/finance/refund-actions";
-import { balanceOf, fromCents } from "@/lib/finance";
-import { money } from "@/lib/format";
 import { ActionForm } from "./action-form";
 
 type Inv = { id: string; number: string; description: string; currency: string; amount: string; status: string; payments: { amount: string }[] };
 
-export function RefundForm({ applicationId, invoices, allowReapplication, refundOpen, mode, clientName, fixedKind }: { applicationId: string; invoices: Inv[]; allowReapplication: boolean; refundOpen: boolean; mode: "client" | "paper"; clientName: string; fixedKind?: "REFUND" | "REAPPLICATION" }) {
+export function RefundForm({ applicationId, allowReapplication, refundOpen, mode, clientName, fixedKind }: { applicationId: string; invoices?: Inv[]; allowReapplication: boolean; refundOpen: boolean; mode: "client" | "paper"; clientName: string; fixedKind?: "REFUND" | "REAPPLICATION" }) {
   if (fixedKind) { refundOpen = fixedKind === "REFUND"; allowReapplication = fixedKind === "REAPPLICATION"; }
-  const paid = invoices.filter((i) => i.payments.length);
   const id = (k: string) => `${mode}-${k}-${applicationId}`;
   return (
     <ActionForm action={mode === "client" ? submitRefund : recordPaperRefund} submit={mode === "client" ? "Sign and submit" : "Record the paper form"} className="grid gap-3 sm:grid-cols-2">
@@ -21,15 +18,7 @@ export function RefundForm({ applicationId, invoices, allowReapplication, refund
         </div>
       </fieldset>}
       <div className="sm:col-span-2"><label className="label" htmlFor={id("reason")}>Reason</label><textarea id={id("reason")} name="reason" rows={3} className="input" required maxLength={2000} /></div>
-      {refundOpen && <>
-        {!fixedKind && <p className="text-xs muted sm:col-span-2">For a refund, fill in the payment and how to pay {mode === "client" ? "you" : "the client"}. Leave these as they are for a reapplication.</p>}
-        <div><label className="label" htmlFor={id("inv")}>Payment to refund</label><select id={id("inv")} name="invoiceId" className="input">{paid.map((i) => <option key={i.id} value={i.id}>{i.number}: {i.description} ({money(fromCents(balanceOf({ ...i, status: "ISSUED" }).paid), i.currency)} paid)</option>)}</select></div>
-        <div><label className="label" htmlFor={id("amt")}>Amount asked for</label><input id={id("amt")} name="amount" inputMode="decimal" className="input" defaultValue={paid[0] ? fromCents(balanceOf({ ...paid[0], status: "ISSUED" }).paid) : ""} /></div>
-        <div><label className="label" htmlFor={id("pref")}>Payment reference you paid with (optional)</label><input id={id("pref")} name="paymentReference" className="input" maxLength={80} /></div>
-        <div><label className="label" htmlFor={id("m")}>Refund by</label><select id={id("m")} name="method" className="input" defaultValue="MOBILE_MONEY"><option value="MOBILE_MONEY">Mobile money</option><option value="BANK_TRANSFER">Bank transfer</option></select></div>
-        <div><label className="label" htmlFor={id("an")}>Name on the account</label><input id={id("an")} name="accountName" className="input" maxLength={120} /></div>
-        <div><label className="label" htmlFor={id("ad")}>Mobile money number, or bank and account number</label><input id={id("ad")} name="accountDetails" className="input" maxLength={300} /></div>
-      </>}
+      {refundOpen && <p className="rounded-lg bg-white/70 p-3 text-xs sm:col-span-2" data-testid="refund-amount-note">For a refund you don&apos;t choose an amount: it&apos;s worked out from your approved payments (instalments not yet paid don&apos;t count). Asking for a refund <strong>suspends the processing of your application</strong> until Finance or an administrator decides. If it&apos;s accepted, you&apos;ll fill in and sign a refund form, and FIRST FLIGHT confirms the final amount, any deductions and the payment dates after reviewing it.</p>}
       {mode === "client" ? <>
         <div className="sm:col-span-2"><label className="label" htmlFor={id("sup")}>Supporting document (optional: PDF, JPG or PNG)</label><input id={id("sup")} name="supporting" type="file" accept="application/pdf,image/jpeg,image/png" className="input" /></div>
         <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="declaration" className="mt-1 size-4 accent-brand" /> I confirm this information is correct and any account given is mine.</label>

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { asc } from "drizzle-orm";
+import { assignableServices, availableWhere } from "@/lib/create-application";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { STAGE_LABEL, SERVICE_LABEL, date } from "@/lib/format";
@@ -12,9 +13,10 @@ export const metadata = { title: "Available clients" };
 export default async function Available() {
   const me = await requireUser(["CONSULTANT"], "/staff/available");
   // Flight requests are enquiries, not applications, so only these three services have clients to serve here.
-  const services = (me.services ?? []).filter((x): x is "WORK" | "STUDY" | "VISA" => x === "WORK" || x === "STUDY" || x === "VISA");
-  const apps = services.length ? await db.query.applications.findMany({
-    where: and(isNull(s.applications.consultantId), eq(s.applications.status, "ACTIVE"), inArray(s.applications.service, services)),
+  const services = assignableServices(me.services);
+  const where = availableWhere(me.services);
+  const apps = where ? await db.query.applications.findMany({
+    where,
     orderBy: [asc(s.applications.createdAt)], columns: { id: true, reference: true, service: true, stage: true, createdAt: true, selection: true, origin: true },
     with: { client: { columns: { name: true } } },
   }) : [];

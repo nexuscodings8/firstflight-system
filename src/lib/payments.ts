@@ -24,6 +24,7 @@ export async function approvePaymentTx(tx: Tx, p: {
   const [inv] = await tx.select().from(s.invoices).where(eq(s.invoices.id, p.invoiceId)).for("update");
   if (!inv || inv.status === "VOID") throw Object.assign(new Error("void"), { code: "VOID" });
   const [app] = await tx.select().from(s.applications).where(eq(s.applications.id, inv.applicationId));
+  if (app?.status === "ON_HOLD") throw Object.assign(new Error("hold"), { code: "HOLD" });
   const already = await tx.select({ amount: s.payments.amount }).from(s.payments).where(eq(s.payments.invoiceId, inv.id));
   const before = already.reduce((n, x) => n + Math.round(Number(x.amount) * 100), 0);
   if (before + p.cents > Math.round(Number(inv.amount) * 100)) throw Object.assign(new Error("overpay"), { code: "OVERPAY" });
@@ -46,6 +47,7 @@ export function paymentError(e: unknown, reference: string) {
   const code = (e as { code?: string }).code ?? (e as { cause?: { code?: string } }).cause?.code;
   if (code === "OVERPAY") return "That is more than the balance still due on this invoice. Reload the page and check.";
   if (code === "VOID") return "This invoice is void.";
+  if (code === "HOLD") return "Refund Request Pending Review – Application Processing Temporarily Suspended. Payments can't be approved until Finance or an administrator decides on the refund request.";
   if (code === "LOAN") return "Loan-based payments are approved under Loan requests, only for an eligible third instalment.";
   if (code === "23505") return `Reference ${reference} has already been recorded. Check you are not entering the same payment twice.`;
   return null;

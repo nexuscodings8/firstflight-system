@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ALL_SERVICES } from "@/lib/settings";
@@ -15,7 +15,7 @@ export default async function Permissions() {
   const [consultants, grants, load, log] = await Promise.all([
     db.select({ id: s.users.id, name: s.users.name, active: s.users.active }).from(s.users).where(eq(s.users.role, "CONSULTANT")).orderBy(asc(s.users.name)),
     db.select().from(s.consultantServices),
-    db.select({ id: s.applications.consultantId, service: s.applications.service, n: count() }).from(s.applications).where(eq(s.applications.status, "ACTIVE")).groupBy(s.applications.consultantId, s.applications.service),
+    db.select({ id: s.applications.consultantId, service: s.applications.service, n: count() }).from(s.applications).where(inArray(s.applications.status, ["ACTIVE", "ON_HOLD"])).groupBy(s.applications.consultantId, s.applications.service),
     db.query.activities.findMany({ where: and(eq(s.activities.entityType, "user")), orderBy: (a, { desc }) => [desc(a.createdAt)], limit: 60 }),
   ]);
   const permLog = log.filter((a) => a.action.startsWith("permission.")).slice(0, 15);

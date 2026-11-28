@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { CUTOFF_LABEL, type Cutoff } from "@/lib/refund-calc";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -31,10 +32,12 @@ export async function saveRefundPolicy(_: SetState, fd: FormData): Promise<SetSt
   if (!Number.isInteger(win) || win < 0 || win > 1825) return { error: "Days refunds stay open must be a whole number from 0 (no end) to 1825." };
   const ra = Number(str(fd, "refundAfterCompletionDays", 5)), pa = Number(str(fd, "reapplyAfterCompletionDays", 5));
   if (![ra, pa].every((x) => Number.isInteger(x) && x >= 0 && x <= 730)) return { error: "Waiting periods after completion must be whole numbers of days from 0 to 730." };
-  const v = { eligibleAfterDays: after, windowDays: win, allowReapplication: fd.get("allowReapplication") === "on", terms: str(fd, "terms", 1500) || "Refunds follow the terms of your signed service contract.", refundAfterCompletionDays: ra, reapplyAfterCompletionDays: pa };
+  const cutoff = str(fd, "refundCutoff", 20) as Cutoff;
+  if (!(cutoff in CUTOFF_LABEL)) return { error: "Choose the refund cutoff for this service." };
+  const v = { refundCutoff: cutoff, eligibleAfterDays: after, windowDays: win, allowReapplication: fd.get("allowReapplication") === "on", terms: str(fd, "terms", 1500) || "Refunds follow the terms of your signed service contract.", refundAfterCompletionDays: ra, reapplyAfterCompletionDays: pa };
   const before = await getRefundPolicy(service);
   await saveSetting(`refund_policy:${service}`, v, me.id);
-  await logActivity(db, { actorId: me.id, action: "settings.refund_policy", entityType: "settings", entityId: `refund_policy:${service}`, summary: `${me.name} changed the ${SERVICE_LABEL[service]} refund policy (opens after ${after} days, open for ${win || "unlimited"} days; after completion: refund after ${ra} days, reapplication after ${pa} days)`, changes: { policy: [before, v] } });
+  await logActivity(db, { actorId: me.id, action: "settings.refund_policy", entityType: "settings", entityId: `refund_policy:${service}`, summary: `${me.name} changed the ${SERVICE_LABEL[service]} refund policy (opens after ${after} days, open for ${win || "unlimited"} days; after completion: refund after ${ra} days, reapplication after ${pa} days; cutoff: ${CUTOFF_LABEL[cutoff].toLowerCase()})`, changes: { policy: [before, v] } });
   revalidatePath("/staff/settings");
   return { ok: `${SERVICE_LABEL[service]} refund policy saved.` };
 }

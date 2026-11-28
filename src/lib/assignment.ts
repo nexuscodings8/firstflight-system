@@ -3,6 +3,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { logActivity, notify } from "./activity";
 import { emailUser } from "./email";
+import { resolveNotices } from "./notices";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type App = { id: string; reference: string; clientId: string; consultantId: string | null; stage: string };
@@ -23,7 +24,10 @@ export async function assignInTx(tx: Tx, app: App, consultant: { id: string; nam
   if (kind === "SELF_ASSIGNED") await notify(tx, { role: "ADMIN", title: "Client self-assigned", body: `${consultant.name} assigned ${app.reference} to themselves.`, link: `/staff/assignments?tab=history` });
   await notify(tx, { userId: consultant.id, title: kind === "SELF_ASSIGNED" ? "You're now responsible for this client" : kind === "REQUEST_APPROVED" ? "Request approved: client assigned to you" : "Application assigned to you", body: app.reference, link: `/staff/applications/${app.id}` });
   if (app.consultantId && app.consultantId !== consultant.id) await notify(tx, { userId: app.consultantId, title: "Application reassigned", body: `${app.reference} is now handled by ${consultant.name}.`, link: "/staff/applications" });
-  await notify(tx, { userId: app.clientId, title: "Your consultant", body: `${consultant.name} is now handling ${app.reference}.`, link: `/portal/applications/${app.id}` });
+  // The "you will be assigned soon" notice and every "new client available" notice for this client are now
+  // out of date: resolve them in the same transaction, so nobody sees them again.
+  await resolveNotices(tx, { kinds: ["AWAITING_ASSIGNMENT", "NEW_CLIENT_AVAILABLE"], applicationId: app.id });
+  await notify(tx, { userId: app.clientId, title: app.consultantId ? "Your consultant changed" : "Consultant assigned", body: `${consultant.name} has been assigned to your application ${app.reference}. You can see their contact details in your portal.`, link: `/portal/applications/${app.id}#consultant`, section: "assignment", applicationId: app.id, kind: "ASSIGNED" });
 }
 
 export async function afterAssign(app: App, consultant: { name: string }) {

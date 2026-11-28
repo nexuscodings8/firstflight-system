@@ -2,6 +2,7 @@
 // A client reports a payment they made (bank, mobile money, cash at the office, or a loan), with proof.
 // Nothing counts as paid until Finance approves it.
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { and, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -18,6 +19,7 @@ export async function submitPayment(_: PayState, fd: FormData): Promise<PayState
   const user = await requireUser(["CLIENT"]);
   const inv = await db.query.invoices.findFirst({ where: eq(s.invoices.id, str(fd, "invoiceId", 64)), with: { payments: true, application: true } });
   if (!inv || inv.application.clientId !== user.id) return { error: "Invoice not found." };
+  if (inv.application.status === "ON_HOLD") return { error: closedWhy(inv.application.status) };
   if (inv.status === "VOID" || inv.status === "PAID") return { error: inv.status === "PAID" ? "This invoice is already paid." : "This invoice was cancelled." };
   const cents = parseAmount(str(fd, "amount", 30));
   const method = str(fd, "method", 20) as (typeof METHODS)[number];

@@ -1,6 +1,7 @@
 "use server";
 // Fee rules (Finance/Admin) and each application's instalment schedule (stage-based: invoiced when payable).
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -109,7 +110,7 @@ export async function confirmSchedule(_: FeeState, fd: FormData): Promise<FeeSta
   const user = await requireUser(["FINANCE", "ADMIN"]);
   const app = await db.query.applications.findFirst({ where: eq(s.applications.id, str(fd, "applicationId", 64)) });
   if (!app) return { error: "Application not found." };
-  if (app.status !== "ACTIVE") return { error: "This application is closed." };
+  if (app.status !== "ACTIVE") return { error: closedWhy(app.status) };
   const existingClient = app.origin === "EXISTING";
   if (!existingClient && STAGES.indexOf(app.stage) < STAGES.indexOf("INITIAL_PAYMENT")) return { error: `The schedule is set at ${STAGE_LABEL.INITIAL_PAYMENT}. The consultant moves the application there after the eligibility review.` };
   const old = app.feePlan as FeePlan | null;

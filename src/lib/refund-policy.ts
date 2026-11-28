@@ -1,3 +1,4 @@
+import { OPEN_STATES } from "./refunds";
 // Refund eligibility from a service's policy and the date of the client's first approved payment. Pure, unit-tested.
 export type Policy = { eligibleAfterDays: number; windowDays: number };
 export type Eligibility =
@@ -37,10 +38,10 @@ export const OPTION_LABEL: Record<OptionStatus, string> = { WAITING: "Waiting pe
 /** Where one option stands: its own latest request since completion decides, otherwise the waiting period. */
 export function optionStatus(kind: OptionKind, completedAt: Date, w: Waiting, requests: { kind: string; state: string; createdAt: Date }[]): { status: OptionStatus; canSubmit: boolean } {
   const mine = requests.filter((r) => r.kind === kind && +r.createdAt >= +completedAt).sort((a, b) => +b.createdAt - +a.createdAt)[0];
-  const otherOpen = requests.some((r) => r.kind !== kind && ["SUBMITTED", "FINANCE_REVIEW", "ADMIN_APPROVAL", "APPROVED", "PROCESSING"].includes(r.state));
-  if (mine?.state === "SUBMITTED") return { status: "SUBMITTED", canSubmit: false };
-  if (mine && ["FINANCE_REVIEW", "ADMIN_APPROVAL", "PROCESSING"].includes(mine.state)) return { status: "UNDER_REVIEW", canSubmit: false };
-  if (mine && (mine.state === "APPROVED" || mine.state === "COMPLETED")) return { status: "APPROVED", canSubmit: false };
+  const otherOpen = requests.some((r) => r.kind !== kind && OPEN_STATES.includes(r.state));
+  if (mine && (mine.state === "SUBMITTED" || mine.state === "PENDING_INITIAL_REVIEW")) return { status: "SUBMITTED", canSubmit: false };
+  if (mine && ["FINANCE_REVIEW", "ADMIN_APPROVAL", "FORM_SUBMITTED", "UNDER_FINAL_REVIEW", "CORRECTION_REQUIRED"].includes(mine.state)) return { status: "UNDER_REVIEW", canSubmit: false };
+  if (mine && ["APPROVED", "AWAITING_FORM", "APPROVED_FOR_PAYMENT", "PROCESSING", "COMPLETED"].includes(mine.state)) return { status: "APPROVED", canSubmit: false };
   if (w.state === "WAITING") return { status: "WAITING", canSubmit: false };
   if (otherOpen) return { status: "BLOCKED", canSubmit: false };
   if (mine?.state === "REJECTED") return { status: "REJECTED", canSubmit: true };

@@ -58,7 +58,7 @@ test.describe.serial("existing client, visa-conditioned instalments and a third-
     await k.page.waitForURL(/\/staff\/applications\//);
     appPath = new URL(k.page.url()).pathname;
     await expect(k.page.getByLabel("Stage", { exact: true })).toHaveValue("PROCESSING");
-    await expect(k.page.getByText(/Paper copy signed/)).toBeVisible();
+    await expect(k.page.getByText(/Signed at the office on/)).toBeVisible();
     // Not invoiced again: nothing is payable for the instalment paid before the platform.
     await expect(k.page.getByText(/INV-\d{4}/)).toHaveCount(0);
     await k.close();
@@ -332,6 +332,8 @@ test.describe.serial("final collection, completion, refund and reapplication", (
     await expect(a.page.getByText(/corrected the completion date of FF-WA-/).first()).toBeVisible();
 
     const c = await as(browser, who.email, who.password);
+    // This page must stay as it was loaded (to send a request it showed as available), so live updates are off here.
+    await c.page.route("**/api/notifications/stream*", (r) => r.abort());
     await c.page.goto(appPath.replace("/staff/", "/portal/"));
     const refund = c.page.getByTestId("option-refund"), reapply = c.page.getByTestId("option-reapplication");
     await expect(reapply.getByTestId("option-status")).toHaveText("Available"); // 15 days have passed

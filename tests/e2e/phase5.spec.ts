@@ -84,7 +84,7 @@ test.describe.serial("phase 5: fees, refunds, changes and flights", () => {
     await f.close(); await c.close(); await k.close(); await a.close();
   });
 
-  test("refunds: client signs the online form; consultant, Finance and admin review; Finance pays", async ({ browser }) => {
+  test("refunds: the amount comes from approved payments; the request suspends the application; rejection restores it", async ({ browser }) => {
     const f = await as(browser, "finance@firstflight.test");
     await openDemo(f.page);
     // Pay the deposit invoice (first instalment).
@@ -101,63 +101,45 @@ test.describe.serial("phase 5: fees, refunds, changes and flights", () => {
     await c.page.getByText("Request a refund or reapply").click();
     await expect(c.page.getByTestId("refund-eligibility")).toContainText("You can request a refund");
     const form = c.page.locator("#refund-form");
-    const opt = await form.getByLabel("Payment to refund").locator("option", { hasText: "Deposit" }).getAttribute("value");
-    await form.getByLabel("Payment to refund").selectOption(opt!);
+    // The client can't choose an amount or an invoice.
+    await expect(form.getByLabel("Amount asked for")).toHaveCount(0);
+    await expect(form.getByLabel("Payment to refund")).toHaveCount(0);
+    await expect(form.getByTestId("refund-amount-note")).toContainText("suspends the processing");
     await form.getByLabel("Reason").fill("My employer cancelled the placement before the start date.");
-    await form.getByLabel("Amount asked for").fill("700");
-    await form.getByLabel("Name on the account").fill("Aline Uwase");
-    await form.getByLabel("Mobile money number, or bank and account number").fill("+250 788 000 111");
     await form.getByLabel(/I confirm this information is correct/).check();
     await form.getByLabel("Type your full name to sign").fill("Aline Uwase");
     await form.getByRole("button", { name: "Sign and submit" }).click();
-    await expect(form.getByRole("alert").filter({ hasText: "€600" })).toBeVisible();
-    await form.getByLabel("Amount asked for").fill("600");
-    await form.getByRole("button", { name: "Sign and submit" }).click();
-    await ok(c.page, /Refund request RF-\d{4}-\d{4} submitted/);
+    await ok(c.page, /Refund request RF-\d{4}-\d{4} submitted. It's pending initial review/);
 
-    // Consultant: reviews without seeing amounts or account details, and can't approve or pay.
+    // Consultant: told processing is suspended; no amounts and no refund decisions.
     const k = await as(browser, "consultant@firstflight.test");
-    await k.page.goto("/staff/refunds");
+    await openDemo(k.page);
+    await expect(k.page.getByTestId("hold-banner")).toContainText("Refund Request Pending Review – Application Processing Temporarily Suspended");
+    await expect(k.page.getByTestId("progress-suspended")).toBeVisible();
+    await k.page.goto("/staff/refunds?show=open");
     const kc = k.page.getByTestId("refund-card").filter({ hasText: "My employer cancelled" });
-    await expect(kc.getByText("+250 788 000 111")).toHaveCount(0);
-    await expect(kc.getByRole("button", { name: /Approve|Record refund/ })).toHaveCount(0);
-    await kc.getByLabel("I support it").check();
-    await kc.getByPlaceholder(/What you know about the case/).fill("Employer withdrew the offer; confirmed by email.");
-    await kc.getByRole("button", { name: "Send to Finance" }).click();
-    await ok(k.page, /sent to Finance/);
+    await expect(kc.getByTestId("refund-breakdown")).toHaveCount(0);
+    await expect(kc.getByRole("button", { name: /Accept|Reject|Approve/ })).toHaveCount(0);
 
+    // Finance sees the total of approved payments only (€600: unpaid instalments aren't counted) and rejects.
     await f.page.goto("/staff/refunds");
     const req = f.page.getByTestId("refund-card").filter({ hasText: "My employer cancelled" });
-    await expect(req.getByText("+250 788 000 111")).toBeVisible();
-    await req.getByLabel(/Amount Finance recommends/).fill("600");
-    await req.getByPlaceholder(/What you checked/).fill("Deposit of €600 received and nothing spent yet.");
-    await req.getByRole("button", { name: "Send for admin approval" }).click();
-    await ok(f.page, /sent for admin approval/);
+    await expect(req.getByTestId("refund-paid")).toHaveText("€600");
+    await req.getByRole("button", { name: "Reject refund request" }).click();
+    await expect(req.getByRole("alert")).toContainText("reason");
+    await req.getByPlaceholder(/Reason \(shown to the client and consultant\)/).fill("The contract's cancellation period has passed.");
+    await req.getByRole("button", { name: "Reject refund request" }).click();
+    await ok(f.page, /active again at the same stage/);
 
-    const a = await as(browser, "admin@firstflight.test");
-    await a.page.goto("/staff/refunds");
-    const ar = a.page.getByTestId("refund-card").filter({ hasText: "My employer cancelled" });
-    await ar.getByPlaceholder("Note to the client").fill("Approved in full: the employer cancelled.");
-    await ar.getByRole("button", { name: "Approve" }).click();
-    await ok(a.page, /approved/);
-
-    await f.page.goto("/staff/refunds");
-    await req.getByRole("button", { name: "Start processing the payment" }).click();
-    await ok(f.page, /being processed/);
-    await f.page.reload();
-    await req.getByLabel("Transfer reference").fill(`RFD-${stamp}`);
-    await req.getByLabel("Date paid").fill(new Date().toISOString().slice(0, 10));
-    await req.getByRole("button", { name: "Record refund as paid" }).click();
-    await ok(f.page, /completed/);
-    await f.page.goto("/staff/finance/report");
-    await expect(f.page.getByRole("heading", { name: "Refunds paid" })).toBeVisible();
-    await expect(f.page.getByText(`RFD-${stamp}`)).toBeVisible();
-
+    await k.page.goto("/staff/applications");
+    await openDemo(k.page);
+    await expect(k.page.getByTestId("hold-banner")).toHaveCount(0);
+    await expect(k.page.getByLabel("Stage", { exact: true })).toBeVisible();
     await c.page.goto("/portal/refunds");
     const row = c.page.getByTestId("refund-row").first();
-    await expect(row.getByText("Completed", { exact: true })).toBeVisible();
-    await expect(row.getByText(`RFD-${stamp}`, { exact: false })).toBeVisible();
-    await f.close(); await c.close(); await k.close(); await a.close();
+    await expect(row.getByText("Rejected", { exact: true }).first()).toBeVisible();
+    await expect(row).toContainText("The contract's cancellation period has passed.");
+    await f.close(); await c.close(); await k.close();
   });
 
   test("a change request is decided by the consultant", async ({ browser }) => {

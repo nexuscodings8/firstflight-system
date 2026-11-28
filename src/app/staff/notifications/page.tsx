@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, isNull } from "drizzle-orm";
+import { mineWhere } from "@/lib/notices";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
@@ -11,7 +12,7 @@ export const metadata = { title: "Notifications" };
 export default async function StaffNotifications({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const me = await requireUser(["ADMIN", "CONSULTANT", "FINANCE", "CONTENT_MANAGER"], "/staff/notifications");
   const unreadOnly = (await searchParams).show !== "all";
-  const mine = or(eq(s.notifications.userId, me.id), and(isNull(s.notifications.userId), eq(s.notifications.role, me.role)));
+  const mine = mineWhere(me);
   const rows = await db.select().from(s.notifications).where(unreadOnly ? and(mine, isNull(s.notifications.readAt)) : mine).orderBy(desc(s.notifications.createdAt)).limit(150);
   return (
     <div className="grid gap-4">

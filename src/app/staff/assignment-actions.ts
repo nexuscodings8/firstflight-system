@@ -2,8 +2,10 @@
 // Client assignment: consultants assign available clients to themselves; only admins assign others, reassign or
 // unassign. (Requests made before self-assignment existed can still be approved or rejected by an admin.)
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
+import { resolveNotices } from "@/lib/notices";
 import { requireUser } from "@/lib/auth";
 import { hasService } from "@/lib/permissions";
 import { logActivity, notify } from "@/lib/activity";
@@ -24,7 +26,7 @@ export async function assignToMyself(_: AsgState, fd: FormData): Promise<AsgStat
   const id = str(fd, "applicationId", 64);
   const res = await db.transaction(async (tx) => {
     const app = await lockApp(tx, id);
-    if (!app || app.status !== "ACTIVE") return { error: "This application is no longer open." };
+    if (!app || app.status !== "ACTIVE") return { error: !app ? "This application is closed." : closedWhy(app.status) };
     if (!hasService(me, app.service)) return { error: `You're not authorised for ${SERVICE_LABEL[app.service]}. Ask an administrator for access.` };
     if (app.consultantId) {
       const [k] = await tx.select({ name: s.users.name }).from(s.users).where(eq(s.users.id, app.consultantId));
@@ -63,7 +65,7 @@ export async function decideRequest(_: AsgState, fd: FormData): Promise<AsgState
   if (!k) return { error: `${req.consultant.name} is no longer active or no longer has access to this service.` };
   const res = await db.transaction(async (tx) => {
     const app = await lockApp(tx, req.applicationId);
-    if (!app || app.status !== "ACTIVE") return { error: "This application is closed." };
+    if (!app || app.status !== "ACTIVE") return { error: !app ? "This application is closed." : closedWhy(app.status) };
     if (app.consultantId) return { error: "This client was assigned to someone else in the meantime." };
     await tx.update(s.assignmentRequests).set({ status: "APPROVED", note: note || null, decidedById: admin.id, decidedAt: new Date() }).where(eq(s.assignmentRequests.id, req.id));
     await assignInTx(tx, app, k, admin, "REQUEST_APPROVED", note || null);
@@ -86,7 +88,7 @@ export async function directAssign(_: AsgState, fd: FormData): Promise<AsgState>
   const reason = str(fd, "reason") || null;
   const res = await db.transaction(async (tx) => {
     const app = await lockApp(tx, appId);
-    if (!app || app.status !== "ACTIVE") return { error: "This application is closed." };
+    if (!app || app.status !== "ACTIVE") return { error: !app ? "This application is closed." : closedWhy(app.status) };
     if (app.consultantId === k.id) return { error: `${k.name} is already the consultant.` };
     if (app.consultantId && !reason) return { error: "Give a reason for reassigning; it's kept in the assignment history." };
     await assignInTx(tx, app, k, admin, app.consultantId ? "REASSIGNED" : "ASSIGNED", reason);
@@ -111,6 +113,9 @@ export async function unassign(_: AsgState, fd: FormData): Promise<AsgState> {
     await tx.insert(s.assignmentHistory).values({ applicationId: app.id, fromConsultantId: app.consultantId, toConsultantId: null, kind: "UNASSIGNED", reason, changedById: admin.id });
     await logActivity(tx, { actorId: admin.id, action: "application.unassigned", entityType: "application", entityId: app.id, applicationId: app.id, summary: `${admin.name} removed the consultant from ${app.reference}: ${reason}` });
     await notify(tx, { userId: app.consultantId, title: "Application removed from you", body: `${app.reference}: ${reason}`, link: "/staff/applications" });
+    // The client is waiting for a consultant again: their earlier "consultant assigned" notice no longer holds.
+    await resolveNotices(tx, { kinds: ["ASSIGNED"], applicationId: app.id });
+    await notify(tx, { userId: app.clientId, title: "Application received", body: `Your application has been received. You will be assigned to a consultant soon. (${app.reference})`, link: `/portal/applications/${app.id}`, section: "assignment", applicationId: app.id, kind: "AWAITING_ASSIGNMENT" });
     return { app };
   });
   if ("error" in res) return { error: res.error };

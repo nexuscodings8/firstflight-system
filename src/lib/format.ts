@@ -27,7 +27,7 @@ export const date = (d: Date | string | null | undefined) =>
 export const dateTime = (d: Date | string) =>
   new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export const label = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
+export const label = (s: string) => s === "ON_HOLD" ? "Suspended: refund under review" : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ");
 
 // The application journey. Getting offer and Visa processing come straight after Processing.
 export const STAGES = ["SUBMITTED", "ELIGIBILITY_REVIEW", "INITIAL_PAYMENT", "DOCUMENT_SIGNING", "PROCESSING", "GETTING_OFFER", "VISA_PROCESSING", "FINAL_COLLECTION", "COMPLETED"] as const;

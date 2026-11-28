@@ -2,6 +2,7 @@
 // Formal amendments to a signed contract: the assigned consultant (or an admin) drafts it, Finance confirms any fee
 // change, an administrator approves, and the client signs online. A fee change is applied only once signed.
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { headers } from "next/headers";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -39,7 +40,7 @@ export async function createAmendment(_: St, fd: FormData): Promise<St> {
   const user = await requireUser(["CONSULTANT", "ADMIN"]);
   const app = await db.query.applications.findFirst({ where: eq(s.applications.id, str(fd, "applicationId", 64)) });
   if (!app || !canWorkOnCase(user, app)) return { error: "You can't work on this application." };
-  if (app.status !== "ACTIVE") return { error: "This application is closed." };
+  if (app.status !== "ACTIVE") return { error: closedWhy(app.status) };
   const [contract] = await db.select({ id: s.contracts.id }).from(s.contracts).where(and(eq(s.contracts.applicationId, app.id), eq(s.contracts.kind, "CONTRACT"))).limit(1);
   if (!contract) return { error: "There's no signed contract to amend yet." };
   const open = await db.query.amendmentRequests.findFirst({ where: and(eq(s.amendmentRequests.applicationId, app.id), eq(s.amendmentRequests.source, "STAFF"), inArray(s.amendmentRequests.state, ["PENDING_FINANCE", "PENDING_APPROVAL", "AWAITING_SIGNATURE"])) });

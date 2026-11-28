@@ -15,7 +15,7 @@ type Selection = NonNullable<Awaited<ReturnType<typeof resolveSelection>>>;
 
 /** The client's application that is still in progress, if any: a client may only have one at a time. */
 export const activeApplication = (clientId: string) =>
-  db.query.applications.findFirst({ where: and(eq(s.applications.clientId, clientId), eq(s.applications.status, "ACTIVE")), columns: { id: true, reference: true } });
+  db.query.applications.findFirst({ where: and(eq(s.applications.clientId, clientId), inArray(s.applications.status, ["ACTIVE", "ON_HOLD"])), columns: { id: true, reference: true } });
 
 /** Consultants allowed to handle a service, for "new client available" notices. */
 export const consultantsFor = (service: string) =>
@@ -63,14 +63,34 @@ export async function createApplication(opts: {
     if (opts.assignTo) {
       await assignInTx(tx, a, opts.assignTo, actor, opts.assignTo.self ? "SELF_ASSIGNED" : "ASSIGNED", opts.assignTo.self ? "Registered this client" : null);
     } else {
-      await notify(tx, { role: "ADMIN", title: "New application to assign", body: `${reference}: ${sel.title} from ${client.name}`, link: `/staff/assignments` });
-      for (const k of await consultantsFor(sel.service)) await notify(tx, { userId: k.id, title: "New client available", body: `${reference}: ${sel.title}. Assign them to yourself under Available clients.`, link: "/staff/available" });
+      // Tagged with the application, so they're resolved the moment someone is assigned.
+      await notify(tx, { role: "ADMIN", title: "New application to assign", body: `${reference}: ${sel.title} from ${client.name}`, link: `/staff/assignments`, section: "assignment", applicationId: a.id, kind: "NEW_CLIENT_AVAILABLE" });
+      for (const k of await consultantsFor(sel.service)) await notify(tx, { userId: k.id, title: "New client available", body: `${reference}: ${sel.title}. Assign them to yourself under Available clients.`, link: "/staff/available", section: "assignment", applicationId: a.id, kind: "NEW_CLIENT_AVAILABLE" });
     }
     if (opts.afterCreate) await opts.afterCreate(tx, a);
-    await notify(tx, { userId: client.id, title: "Application received", body: `We received ${reference} (${sel.title}).${opts.assignTo ? "" : " A consultant will be assigned shortly."}`, link: `/portal/applications/${a.id}` });
+    await notify(tx, opts.assignTo
+      ? { userId: client.id, title: "Application received", body: `We received ${reference} (${sel.title}).`, link: `/portal/applications/${a.id}` }
+      // Shown until a consultant is assigned, then resolved automatically (see assignInTx).
+      : { userId: client.id, title: "Application received", body: `Your application has been received. You will be assigned to a consultant soon. (${reference}: ${sel.title})`, link: `/portal/applications/${a.id}`, section: "assignment", kind: "AWAITING_ASSIGNMENT" });
     return { created: a };
   });
   return result;
 }
 
 export const unassignedWhere = and(isNull(s.applications.consultantId), eq(s.applications.status, "ACTIVE"));
+
+/** Services a consultant can take clients for (flight requests are enquiries, not applications). */
+export const assignableServices = (services: string[] | null | undefined) =>
+  (services ?? []).filter((x): x is "WORK" | "STUDY" | "VISA" => x === "WORK" || x === "STUDY" || x === "VISA");
+
+/** Unassigned, active applications a consultant may take: one query behind the list, its count and the notice. */
+export const availableWhere = (services: string[] | null | undefined) => {
+  const sv = assignableServices(services);
+  return sv.length ? and(unassignedWhere, inArray(s.applications.service, sv)) : null;
+};
+export async function availableCount(services: string[] | null | undefined) {
+  const w = availableWhere(services);
+  if (!w) return 0;
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(s.applications).where(w);
+  return r?.n ?? 0;
+}

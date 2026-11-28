@@ -33,6 +33,8 @@ import { matchingRules } from "@/lib/fees";
 import { scopeOf } from "@/lib/fee-scope";
 import { ProgressForm, RequestDocumentForm, ReviewControls, UpdateForm } from "@/components/case-tools";
 
+import { HOLD_TEXT } from "@/lib/app-status";
+
 export const metadata = { title: "Application" };
 
 // Consultants see that finance work happened, never the amounts or references.
@@ -55,6 +57,8 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
       <Link href="/staff/applications" className="mb-4 inline-flex text-sm font-semibold text-brand underline">← Back to list</Link>
       <p className="mb-4 text-sm muted">Client: <strong className="text-ink">{app.client.name}</strong> · {app.client.email}{app.client.phone ? ` · ${app.client.phone}` : ""}</p>
       {!work && user.role === "CONSULTANT" && <p className="mb-4 rounded-2xl bg-gold/15 p-4 text-sm">You can view this application, but only its assigned consultant can change it.</p>}
+      {app.status === "ON_HOLD" && <p role="status" className="mb-4 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 font-semibold text-amber-900" data-testid="hold-banner">{HOLD_TEXT} <span className="font-normal">Finance or an administrator decides on the request; until then nothing on this application can be changed.{user.role !== "CONSULTANT" ? <> <Link className="text-brand underline" href="/staff/refunds">Open Refunds</Link></> : null}</span></p>}
+      {app.closedReason === "REFUND_ACCEPTED" && <p className="mb-4 rounded-2xl bg-slate-100 p-4 text-sm font-semibold text-slate-700" data-testid="closed-banner">Refund accepted: the remaining process of this application is permanently closed. Its history is kept.</p>}
       <ApplicationView
         app={app} mode="staff" canUpload={canUploadToApplication(user, app)}
         stub={finance ? paidStub(app) : (() => { const [t, c] = clearance(app.invoices, nowMs()); return <><span className="muted">Payment clearance</span><span className={`badge ${c}`}>{t}</span></>; })()}
@@ -65,7 +69,7 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
       >
         <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
           <InvoicesPanel app={app} mode={finance ? "finance" : "summary"} rules={rules} notices={n(["payments"])} />
-          {work && <section className="card p-6"><h2 className="mb-3 text-xl">Progress</h2><ProgressForm applicationId={app.id} stage={app.stage} status={app.status} /></section>}
+          {work && <section className="card p-6"><h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} />}</section>}
         </div>
         <CompletionBox app={app} policy={await getRefundPolicy(app.service)} admin={user.role === "ADMIN"} />
         <HistoricalPanel app={app} finance={finance || user.role === "ADMIN"} />

@@ -214,6 +214,9 @@ test.describe.serial("client management upgrade", () => {
     const c = await as(browser, client.email, client.password);
     await c.page.goto("/portal/applications");
     await c.page.getByRole("link", { name: /FF-SA-/ }).first().click();
+    // The client chooses how to sign first; online opens the contract to read and sign.
+    await c.page.getByRole("button", { name: "Sign Contract Online" }).click();
+    await ok(c.page, "you'll sign online");
     await c.page.getByRole("link", { name: "Read and sign the contract" }).click();
     await expect(c.page.getByLabel("Contract text")).toContainText(client.name);
     await c.page.getByLabel("Type your full name to sign").fill("Someone Else");

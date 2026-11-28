@@ -3,7 +3,7 @@
 import { randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -78,7 +78,7 @@ export async function setActive(_: UserState, fd: FormData): Promise<UserState> 
   if ("error" in t) return { error: t.error };
   const active = fd.get("active") === "true";
   if (!active && t.u.role === "ADMIN" && (await wouldRemoveLastAdmin(t.u.id))) return { error: "This is the only active administrator, so it can't be deactivated." };
-  const open = !active && t.u.role === "CONSULTANT" ? await db.query.applications.findFirst({ where: and(eq(s.applications.consultantId, t.u.id), eq(s.applications.status, "ACTIVE")), columns: { reference: true } }) : null;
+  const open = !active && t.u.role === "CONSULTANT" ? await db.query.applications.findFirst({ where: and(eq(s.applications.consultantId, t.u.id), inArray(s.applications.status, ["ACTIVE", "ON_HOLD"])), columns: { reference: true } }) : null;
   if (open) return { error: `${t.u.name} still has active applications (e.g. ${open.reference}). Reassign them from the dashboard first.` };
   await db.transaction(async (tx) => {
     await tx.update(s.users).set({ active }).where(eq(s.users.id, t.u.id));
@@ -98,7 +98,7 @@ export async function changeRole(_: UserState, fd: FormData): Promise<UserState>
   if (role === t.u.role) return { error: "That is already their role." };
   if (t.u.role === "ADMIN" && (await wouldRemoveLastAdmin(t.u.id))) return { error: "This is the only active administrator." };
   if (t.u.role === "CONSULTANT") {
-    const open = await db.query.applications.findFirst({ where: and(eq(s.applications.consultantId, t.u.id), eq(s.applications.status, "ACTIVE")), columns: { reference: true } });
+    const open = await db.query.applications.findFirst({ where: and(eq(s.applications.consultantId, t.u.id), inArray(s.applications.status, ["ACTIVE", "ON_HOLD"])), columns: { reference: true } });
     if (open) return { error: `Reassign ${t.u.name}'s active applications (e.g. ${open.reference}) before changing their role.` };
   }
   await db.transaction(async (tx) => {

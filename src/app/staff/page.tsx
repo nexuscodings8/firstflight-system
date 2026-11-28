@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import { db, schema as s } from "@/db";
+import { mineWhere } from "@/lib/notices";
+import { REFUND_STAFF_TODO } from "@/lib/refunds";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { STAGE_LABEL, SERVICE_LABEL, date, dateTime, label, money } from "@/lib/format";
 import { balanceOf, currentMonth, fromCents, monthRange, nowMs, toCents } from "@/lib/finance";
@@ -14,7 +16,7 @@ const n = (q: Promise<{ n: number }[]>) => q.then((r) => r[0]?.n ?? 0);
 const H1 = ({ children }: { children: React.ReactNode }) => <h1 className="text-[clamp(26px,3vw,36px)]">{children}</h1>;
 
 async function Notes({ user }: { user: CurrentUser }) {
-  const notes = await db.select().from(s.notifications).where(and(isNull(s.notifications.readAt), or(eq(s.notifications.userId, user.id), and(isNull(s.notifications.userId), eq(s.notifications.role, user.role))))).orderBy(desc(s.notifications.createdAt)).limit(8);
+  const notes = await db.select().from(s.notifications).where(and(isNull(s.notifications.readAt), mineWhere(user))).orderBy(desc(s.notifications.createdAt)).limit(8);
   return (
     <section className="card p-5" aria-labelledby="nt-h">
       <div className="flex items-center justify-between gap-2"><h2 id="nt-h" className="text-xl">Notifications</h2>{notes.length > 0 && <form action={markNotificationsRead}><button className="text-sm font-medium text-brand hover:underline">Mark all as read</button></form>}</div>
@@ -77,7 +79,7 @@ export default async function Overview() {
   const base = { client: { columns: { name: true } } } as const;
 
   if (user.role === "CONSULTANT") {
-    const mine = and(eq(s.applications.consultantId, user.id), eq(s.applications.status, "ACTIVE"));
+    const mine = and(eq(s.applications.consultantId, user.id), inArray(s.applications.status, ["ACTIVE", "ON_HOLD"]));
     const apps = await db.query.applications.findMany({ where: mine, orderBy: [asc(s.applications.createdAt)], with: { ...base, checklist: { columns: { state: true } }, amendments: { columns: { status: true, source: true } } } });
     const enq = await n(db.select({ n: count() }).from(s.enquiries).where(eq(s.enquiries.status, "NEW")));
     const attention = apps.map((a) => {
@@ -102,7 +104,7 @@ export default async function Overview() {
     const now = new Date(nowMs());
     const [open, refunds, monthPays] = await Promise.all([
       db.query.invoices.findMany({ where: inArray(s.invoices.status, ["ISSUED", "PARTIALLY_PAID"]), orderBy: [asc(s.invoices.dueDate)], with: { payments: { columns: { amount: true } }, application: { columns: { id: true, reference: true }, with: base } } }),
-      n(db.select({ n: count() }).from(s.refundRequests).where(inArray(s.refundRequests.state, ["FINANCE_REVIEW", "APPROVED", "PROCESSING"]))),
+      n(db.select({ n: count() }).from(s.refundRequests).where(inArray(s.refundRequests.state, [...REFUND_STAFF_TODO, "FINANCE_REVIEW"]))),
       (async () => { const [a, b] = monthRange(currentMonth())!; return db.select({ amount: s.payments.amount, currency: s.invoices.currency }).from(s.payments).innerJoin(s.invoices, eq(s.invoices.id, s.payments.invoiceId)).where(and(gte(s.payments.paidAt, a), lt(s.payments.paidAt, b))); })(),
     ]);
     const collected = new Map<string, number>();

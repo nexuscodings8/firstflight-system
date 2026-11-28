@@ -1,6 +1,6 @@
 import { stepFacts } from "@/lib/applications";
 import Link from "next/link";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { clientApps, totals } from "@/lib/client-data";
@@ -12,6 +12,7 @@ import { BoardingPass, PaidBar } from "@/components/boarding-pass";
 import { StageTracker } from "@/components/stage-tracker";
 import { Empty } from "@/components/cards";
 import { markNotificationsRead } from "@/app/staff/actions";
+import { mineWhere, unreadCount } from "@/lib/notices";
 
 export const metadata = { title: "Dashboard" };
 
@@ -19,11 +20,11 @@ export default async function Portal() {
   const user = await requireUser(["CLIENT"], "/portal");
   const [apps, notes] = await Promise.all([
     clientApps(user.id),
-    db.select().from(s.notifications).where(eq(s.notifications.userId, user.id)).orderBy(desc(s.notifications.createdAt)).limit(6),
+    db.select().from(s.notifications).where(mineWhere(user)).orderBy(desc(s.notifications.createdAt)).limit(6),
   ]);
-  const unread = (await db.select({ id: s.notifications.id }).from(s.notifications).where(and(eq(s.notifications.userId, user.id), isNull(s.notifications.readAt)))).length;
+  const unread = await unreadCount(user);
   const t = totals(apps);
-  const main = apps.find((a) => a.status === "ACTIVE") ?? apps[0];
+  const main = apps.find((a) => a.status === "ACTIVE" || a.status === "ON_HOLD") ?? apps[0];
   const step = main ? nextStep({ ...main, ...stepFacts(main) }, "client") : undefined;
   return (
     <div className="grid gap-5">

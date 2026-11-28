@@ -20,7 +20,7 @@ export const billingPeriod = pgEnum("billing_period", ["YEAR", "SEMESTER", "TERM
 export const reviewState = pgEnum("review_state", ["CURRENT", "NEEDS_REVIEW"]);
 export const serviceType = pgEnum("service_type", ["WORK", "STUDY", "VISA"]);
 export const stage = pgEnum("stage", ["SUBMITTED", "ELIGIBILITY_REVIEW", "INITIAL_PAYMENT", "DOCUMENT_SIGNING", "PROCESSING", "GETTING_OFFER", "VISA_PROCESSING", "FINAL_COLLECTION", "COMPLETED"]);
-export const applicationStatus = pgEnum("application_status", ["ACTIVE", "COMPLETED", "NOT_ELIGIBLE", "UNSUCCESSFUL", "WITHDRAWN"]);
+export const applicationStatus = pgEnum("application_status", ["ACTIVE", "ON_HOLD", "COMPLETED", "NOT_ELIGIBLE", "UNSUCCESSFUL", "WITHDRAWN"]);
 export const checklistState = pgEnum("checklist_state", ["PENDING", "REQUESTED", "UPLOADED", "VERIFIED", "REJECTED"]);
 export const updateVisibility = pgEnum("update_visibility", ["CLIENT", "INTERNAL"]);
 export const enquiryType = pgEnum("enquiry_type", ["PROGRAM_GUIDANCE", "VISA_CONSULTATION", "JOB_QUESTION", "GENERAL", "CHATBOT_HANDOFF", "FLIGHT_BOOKING"]);
@@ -201,6 +201,11 @@ export const applications = pgTable("applications", {
   completedAt: timestamp("completed_at", { withTimezone: true }), // when the application was completed; starts refund/reapplication waiting periods
   finalCollectionMode: text("final_collection_mode"), // OFFICE | REMOTE: the client's choice at Final collection
   finalCollectionChosenAt: timestamp("final_collection_chosen_at", { withTimezone: true }),
+  holdReason: text("hold_reason"), // ON_HOLD: why processing is suspended (REFUND_PENDING)
+  heldAt: timestamp("held_at", { withTimezone: true }),
+  closedReason: text("closed_reason"), // e.g. REFUND_ACCEPTED: the remaining process is permanently disabled
+  contractSignMode: text("contract_sign_mode"), // ONLINE | OFFICE: how the client chose to sign the contract
+  contractSignModeAt: timestamp("contract_sign_mode_at", { withTimezone: true }),
   stage: stage("stage").notNull().default("SUBMITTED"),
   status: applicationStatus("status").notNull().default("ACTIVE"),
   createdAt: created(),
@@ -348,6 +353,17 @@ export const refundRequests = pgTable("refund_requests", {
   paidReference: text("paid_reference"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
   processedById: text("processed_by_id").references(() => users.id),
+  // controlled refund process (REFUND kind)
+  holdStage: text("hold_stage"), // the stage the application was at when the request suspended it
+  initialDecisionNote: text("initial_decision_note"), initialDecidedById: text("initial_decided_by_id").references(() => users.id), initialDecidedAt: timestamp("initial_decided_at", { withTimezone: true }),
+  signedFormKey: text("signed_form_key"), signedFormName: text("signed_form_name"), // the refund form the client signed and uploaded
+  supportingDocs: jsonb("supporting_docs").$type<{ key: string; name: string; mime: string; at: string }[]>(),
+  formReviewNote: text("form_review_note"), formReviewedById: text("form_reviewed_by_id").references(() => users.id), formReviewedAt: timestamp("form_reviewed_at", { withTimezone: true }),
+  deductions: jsonb("deductions").$type<{ reason: string; amount: string }[]>(),
+  totalDeductions: numeric("total_deductions", { precision: 12, scale: 2 }),
+  finalAmount: numeric("final_amount", { precision: 12, scale: 2 }),
+  paymentSchedule: jsonb("payment_schedule").$type<{ amount: string; dueDate: string; paidAt?: string; reference?: string; method?: string; recordedById?: string }[]>(),
+  receiptNumber: text("receipt_number"),
   createdAt: created(),
   updatedAt: updated(),
 }, (t) => [index("refunds_application_idx").on(t.applicationId), index("refunds_status_idx").on(t.status)]);
@@ -465,6 +481,8 @@ export const contracts = pgTable("contracts", {
   uploadedById: text("uploaded_by_id").references(() => users.id),
   amendmentId: text("amendment_id"),
   supersedesId: text("supersedes_id"),
+  description: text("description"), // manual uploads: what this copy is
+  supersededAt: timestamp("superseded_at", { withTimezone: true }), // set when a newer upload replaces this one
   createdAt: created(),
 }, (t) => [index("contracts_application_idx").on(t.applicationId)]);
 
@@ -639,6 +657,8 @@ export const notifications = pgTable("notifications", {
   link: text("link"),
   section: text("section"), // where it's shown in context: payments, contracts, offer, visa, final, appointments, refunds, reapplication, messages, …
   applicationId: text("application_id"),
+  kind: text("kind"), // AWAITING_ASSIGNMENT | NEW_CLIENT_AVAILABLE | …: lets the system resolve a notice when its cause is gone
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }), // no longer relevant: hidden from lists and counts
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: created(),
 }, (t) => [index("notifications_user_idx").on(t.userId, t.readAt), index("notifications_role_idx").on(t.role, t.readAt)]);
@@ -788,6 +808,8 @@ export const refundRequestsRelations = relations(refundRequests, ({ one }) => ({
   application: one(applications, { fields: [refundRequests.applicationId], references: [applications.id] }),
   invoice: one(invoices, { fields: [refundRequests.invoiceId], references: [invoices.id] }),
   client: one(users, { fields: [refundRequests.clientId], references: [users.id] }),
+  initialDecidedBy: one(users, { fields: [refundRequests.initialDecidedById], references: [users.id] }),
+  formReviewedBy: one(users, { fields: [refundRequests.formReviewedById], references: [users.id] }),
 }));
 export const amendmentRequestsRelations = relations(amendmentRequests, ({ one }) => ({
   application: one(applications, { fields: [amendmentRequests.applicationId], references: [applications.id] }),

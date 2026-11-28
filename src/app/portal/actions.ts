@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { and, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -21,6 +22,7 @@ export async function uploadDocument(_: UploadState, fd: FormData): Promise<Uplo
 
   const app = await db.query.applications.findFirst({ where: eq(s.applications.id, appId), columns: { id: true, reference: true, clientId: true, consultantId: true, status: true } });
   if (!app || !canUploadToApplication(user, app)) return { error: "You can't upload to this application." };
+  if (app.status === "ON_HOLD") return { error: closedWhy(app.status) };
   const item = await db.query.checklistItems.findFirst({ where: and(eq(s.checklistItems.id, itemId), eq(s.checklistItems.applicationId, app.id)) });
   if (!item) return { error: "That checklist item no longer exists." };
 

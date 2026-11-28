@@ -2,6 +2,7 @@
 // Offer letters (at Getting offer) and visa records (at Visa processing), uploaded by the assigned consultant or an
 // admin. Each one can make a scheduled instalment payable, and may let the application move on automatically.
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -22,7 +23,7 @@ async function upload(fd: FormData, kind: "OFFER_LETTER" | "VISA") {
   const user = await requireUser(["CONSULTANT", "ADMIN"]);
   const app = await db.query.applications.findFirst({ where: eq(s.applications.id, str(fd, "applicationId", 64)) });
   if (!app || !canWorkOnCase(user, app)) return { error: "You can't work on this application." };
-  if (app.status !== "ACTIVE") return { error: "This application is closed." };
+  if (app.status !== "ACTIVE") return { error: closedWhy(app.status) };
   if (kind === "OFFER_LETTER") {
     if (!needsOffer(app.service)) return { error: "Visa-only applications don't have an offer letter." };
     if (at(app.stage) < at("GETTING_OFFER")) return { error: `Move the application to ${STAGE_LABEL.GETTING_OFFER} before uploading the offer letter.` };

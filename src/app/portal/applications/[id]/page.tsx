@@ -18,6 +18,7 @@ import { refundInfo } from "@/lib/refund-info";
 import { ContractPanel } from "@/components/contract-panel";
 import { AppointmentsPanel } from "@/components/appointments-panel";
 import { OfferPanel } from "@/components/offer-panel";
+import { ConsultantCard } from "@/components/consultant-card";
 
 export default async function ClientApplication({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ submitted?: string; existing?: string }> }) {
   const { id } = await params;
@@ -30,9 +31,10 @@ export default async function ClientApplication({ params, searchParams }: { para
   return (
     <>
       <Link href="/portal/applications" className="mb-4 inline-flex text-sm font-semibold text-brand underline">← My applications</Link>
-      {sp.submitted && <p role="status" className="mb-4 rounded-2xl bg-emerald-50 p-4 font-medium text-emerald-800">Application {app.reference} submitted. Upload your documents below; a consultant will be assigned shortly.</p>}
+      {sp.submitted && <p role="status" className="mb-4 rounded-2xl bg-emerald-50 p-4 font-medium text-emerald-800">Application {app.reference} submitted. Upload your documents below.</p>}
       {sp.existing && <p role="status" className="mb-4 rounded-2xl bg-gold/15 p-4 font-medium">You already have an application in progress, so we opened it for you. You can have one active application at a time.</p>}
       <ApplicationView app={app} mode="client" canUpload={canUploadToApplication(user, app)} stub={paidStub(app)} nextStep={nextStep({ ...app, ...stepFacts(app) }, "client")}>
+        <ConsultantCard app={app} notices={n(["assignment"])} />
         <FinalPanel app={app} mode="client" notices={n(["final"])} />
         <VisaPanel app={app} mode="client" notices={n(["visa"])} />
         <OfferPanel app={app} mode="client" notices={n(["offer"])} />

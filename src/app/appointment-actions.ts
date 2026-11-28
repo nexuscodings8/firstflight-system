@@ -2,6 +2,7 @@
 // Office visit invitations: the assigned consultant (or an admin) invites, the client accepts, continues remotely
 // (only when the consultant allowed it) or declines, and the consultant marks the visit completed.
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -20,7 +21,7 @@ export async function inviteToOffice(_: St, fd: FormData): Promise<St> {
   const user = await requireUser(["ADMIN", "CONSULTANT"]);
   const app = await db.query.applications.findFirst({ where: eq(s.applications.id, str(fd, "applicationId", 64)) });
   if (!app || !canWorkOnCase(user, app)) return { error: "You can't work on this application." };
-  if (app.status !== "ACTIVE") return { error: "This application is closed." };
+  if (app.status !== "ACTIVE") return { error: closedWhy(app.status) };
   if (!app.consultantId) return { error: "Assign a consultant first: the invitation is from them." };
   const reason = str(fd, "reason", 500);
   if (reason.length < 5) return { error: "Say why the client should come in." };

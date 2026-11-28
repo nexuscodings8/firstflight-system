@@ -8,6 +8,7 @@ import { date, money } from "@/lib/format";
 import { AMENDMENT_KINDS, AMENDMENT_STATUS } from "@/lib/requests";
 import { KIND_LABEL, OPEN_STATES, STATE_BADGE } from "@/lib/refunds";
 import type { RefundInfo } from "@/lib/refund-info";
+import { RefundClientStep } from "./refund-client-step";
 import { RefundTrack } from "./refund-track";
 import { RefundForm } from "./refund-form";
 import { ActionForm } from "./action-form";
@@ -55,10 +56,11 @@ export function RequestsPanel({ app, mode, canDecide = false, seeRefunds = false
           {app.refunds.map((r) => (
             <li key={r.id} className="py-3" data-testid="refund-row">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div><p className="font-semibold">{KIND_LABEL[r.kind]} {r.reference}{r.invoice ? ` · ${r.invoice.number}` : ""}</p><p className="text-sm muted">Submitted {date(r.createdAt)}{r.source === "PAPER" ? " (paper form)" : ""}{r.amountRequested ? ` · ${money(r.amountRequested, r.currency ?? "USD")} asked` : ""}{r.paidAmount ? ` · ${money(r.paidAmount, r.currency ?? "USD")} paid ${date(r.paidAt)}` : ""}</p></div>
+                <div><p className="font-semibold">{KIND_LABEL[r.kind]} {r.reference}{r.invoice ? ` · ${r.invoice.number}` : ""}</p><p className="text-sm muted">Submitted {date(r.createdAt)}{r.source === "PAPER" ? " (paper form)" : ""}{r.paidAmount ? ` · ${money(r.paidAmount, r.currency ?? "USD")} paid ${date(r.paidAt)}` : ""}</p></div>
                 <span className={`badge ${STATE_BADGE[r.state]?.[1] ?? "bg-mist"}`}>{STATE_BADGE[r.state]?.[0] ?? r.state}</span>
               </div>
               <RefundTrack r={r} />
+              {mode === "client" && <RefundClientStep r={r} />}
               {r.adminNote && <p className="mt-2 rounded-lg bg-mist px-3 py-2 text-sm"><span className="font-semibold">Decision:</span> {r.adminNote}</p>}
               {mode === "staff" && <Link href="/staff/refunds" className="mt-1 inline-block text-sm font-semibold text-brand underline">Open in Refunds</Link>}
             </li>

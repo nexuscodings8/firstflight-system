@@ -2,6 +2,8 @@
 // Consultant (and admin) case work on one application. Every action re-checks access on the server,
 // writes the change and its activity record in one transaction, then notifies and emails after it commits.
 import { stageBlock } from "@/lib/schedule";
+import { closedWhy } from "@/lib/app-status";
+import { resolveNotices } from "@/lib/notices";
 import { factsFor } from "@/lib/progress";
 import { activateDue } from "@/lib/fee-plan";
 import { planConfirmed, type FeePlan } from "@/lib/fees";
@@ -32,6 +34,7 @@ const clientLink = (id: string) => `/portal/applications/${id}`;
 export async function reviewDocument(_: CaseState, fd: FormData): Promise<CaseState> {
   const { user, app } = await loadCase(str(fd, "applicationId", 64));
   if (!app) return { error: "You can't work on this application." };
+  if (app.status === "ON_HOLD") return { error: closedWhy(app.status) };
   const decision = str(fd, "decision", 10);
   const reason = str(fd, "reason", 500);
   if (decision !== "verify" && decision !== "reject") return { error: "Choose verify or reject." };
@@ -55,7 +58,7 @@ export async function reviewDocument(_: CaseState, fd: FormData): Promise<CaseSt
 export async function requestDocument(_: CaseState, fd: FormData): Promise<CaseState> {
   const { user, app } = await loadCase(str(fd, "applicationId", 64));
   if (!app) return { error: "You can't work on this application." };
-  if (app.status !== "ACTIVE") return { error: "This application is closed." };
+  if (app.status !== "ACTIVE") return { error: closedWhy(app.status) };
   const docLabel = str(fd, "label", 150), note = str(fd, "note", 500), mandatory = fd.get("mandatory") === "on";
   if (docLabel.length < 3) return { error: "Name the document you need." };
   const [{ top }] = await db.select({ top: max(s.checklistItems.sortOrder) }).from(s.checklistItems).where(eq(s.checklistItems.applicationId, app.id));
@@ -79,19 +82,24 @@ export async function updateProgress(_: CaseState, fd: FormData): Promise<CaseSt
   const status = str(fd, "status", 40) as (typeof STATUSES)[number];
   const message = str(fd, "message", 2000);
   if (!STAGES.includes(stage) || !STATUSES.includes(status)) return { error: "Choose a stage and a status." };
+  // Suspended by a refund request: no stage or status change until the request's initial review is decided.
+  if (app.status === "ON_HOLD") return { error: closedWhy(app.status) };
+  if (app.closedReason === "REFUND_ACCEPTED") return { error: "A refund was accepted on this application, so the rest of its process is permanently closed." };
   const finalStage = status === "COMPLETED" ? "COMPLETED" : stage;
   if (finalStage === app.stage && status === app.status) return { error: "Nothing changed." };
   if (status !== "ACTIVE" && status !== "COMPLETED" && message.length < 5) return { error: "Explain the decision to the client in the message box." };
   const what = status === "ACTIVE" ? `moved to ${STAGE_LABEL[finalStage]}` : `marked ${label(status).toLowerCase()}`;
   const blocked = await db.transaction(async (tx) => {
     // Stage locks: re-check payments and the contract inside the transaction, with the application row locked.
-    await tx.select({ id: s.applications.id }).from(s.applications).where(eq(s.applications.id, app.id)).for("update");
+    const [locked] = await tx.select({ status: s.applications.status }).from(s.applications).where(eq(s.applications.id, app.id)).for("update");
+    if (locked.status === "ON_HOLD") return closedWhy(locked.status);
     const forward = status === "COMPLETED" || STAGES.indexOf(finalStage) > STAGES.indexOf(app.stage as (typeof STAGES)[number]);
     if (forward) { const why = stageBlock(finalStage, status === "COMPLETED", (await factsFor(tx, app.id)).gate); if (why) return why; }
     // The completion date starts the refund and reapplication waiting periods; only completing (or reopening) changes it.
     const completing = status === "COMPLETED" && app.status !== "COMPLETED", reopening = app.status === "COMPLETED" && status !== "COMPLETED";
     await tx.update(s.applications).set({ stage: finalStage, status, ...(completing ? { completedAt: new Date() } : reopening ? { completedAt: null } : {}) }).where(eq(s.applications.id, app.id));
     if (message) await tx.insert(s.applicationUpdates).values({ applicationId: app.id, authorId: user.id, body: message, visibility: "CLIENT" });
+    if (status !== "ACTIVE") await resolveNotices(tx, { kinds: ["AWAITING_ASSIGNMENT", "NEW_CLIENT_AVAILABLE"], applicationId: app.id }); // closed: nobody will be assigned
     await logActivity(tx, { actorId: user.id, action: "application.progress", entityType: "application", entityId: app.id, applicationId: app.id,
       summary: `${user.name} ${what}: ${app.reference}`, changes: { stage: [app.stage, finalStage], status: [app.status, status], ...(completing ? { completedAt: [null, new Date().toISOString()] } : reopening ? { completedAt: [app.completedAt?.toISOString() ?? null, null] } : {}) } });
     await notify(tx, { userId: app.clientId, title: "Application updated", body: `${app.reference} ${what}.`, link: clientLink(app.id) });

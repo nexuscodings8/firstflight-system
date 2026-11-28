@@ -3,6 +3,7 @@
 // exactly three instalments, when Finance allowed it. A request never counts as payment: only Finance or Admin
 // approval records the approved amount against the instalment, with a receipt and a full audit trail.
 import { revalidatePath } from "next/cache";
+import { closedWhy } from "@/lib/app-status";
 import { and, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -33,6 +34,7 @@ export async function requestLoan(_: St, fd: FormData): Promise<St> {
   const user = await requireUser(["CLIENT"]);
   const e = await eligibility(str(fd, "invoiceId", 64));
   if (!e || e.inv.application.clientId !== user.id) return { error: "Invoice not found." };
+  if (e.inv.application.status === "ON_HOLD") return { error: closedWhy(e.inv.application.status) };
   if (!e.allowed) return { error: NOT_ELIGIBLE };
   const { inv } = e;
   if (inv.status !== "ISSUED" && inv.status !== "PARTIALLY_PAID") return { error: inv.status === "PAID" ? "This instalment is already paid." : "This invoice isn't payable." };

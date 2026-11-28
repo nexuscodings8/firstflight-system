@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { and, count, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { unreadTotal } from "@/lib/messaging";
@@ -7,7 +7,10 @@ import { isStaff } from "@/lib/permissions";
 import { label } from "@/lib/format";
 import { nowMs } from "@/lib/finance";
 import { STALE_AFTER_DAYS } from "@/lib/visa-match";
-import { unassignedWhere } from "@/lib/create-application";
+import { availableCount } from "@/lib/create-application";
+import { AvailableNotice } from "@/components/available-notice";
+import { unreadCount } from "@/lib/notices";
+import { REFUND_STAFF_TODO } from "@/lib/refunds";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavItem } from "@/components/shell/side-nav";
 
@@ -16,22 +19,25 @@ const n = (q: Promise<{ n: number }[]>) => q.then((r) => r[0]?.n ?? 0);
 /** Sidebar sections for each role, with counts of work waiting. */
 async function sections(user: CurrentUser): Promise<NavItem[]> {
   const profile: NavItem = { href: "/staff/profile", label: "Profile and password", icon: "user" };
-  const unread = await n(db.select({ n: count() }).from(s.notifications).where(and(eq(s.notifications.userId, user.id), isNull(s.notifications.readAt))));
+  const unread = await unreadCount(user);
   const notes: NavItem = { href: "/staff/notifications", label: "Notifications", icon: "bell", count: unread };
   const msgs: NavItem = { href: "/staff/messages", label: "Messages", icon: "msg", count: await unreadTotal(user) };
   const pendingPay = () => n(db.select({ n: count() }).from(s.paymentSubmissions).where(eq(s.paymentSubmissions.status, "PENDING")));
   const remoteFinal = (consultantId?: string) => n(db.select({ n: count() }).from(s.applications).where(and(eq(s.applications.stage, "FINAL_COLLECTION"), eq(s.applications.status, "ACTIVE"), eq(s.applications.finalCollectionMode, "REMOTE"), ...(consultantId ? [eq(s.applications.consultantId, consultantId)] : []))));
+  // Clients who chose to sign at the office and whose signed copy isn't uploaded yet.
+  const officeWaiting = (consultantId?: string) => n(db.select({ n: count() }).from(s.applications).where(and(eq(s.applications.status, "ACTIVE"), eq(s.applications.contractSignMode, "OFFICE"), ...(consultantId ? [eq(s.applications.consultantId, consultantId)] : []),
+    sql`not exists (select 1 from contracts c where c.application_id = ${s.applications.id} and c.kind = 'CONTRACT' and c.superseded_at is null)`)));
   const pendingLoans = () => n(db.select({ n: count() }).from(s.loanRequests).where(eq(s.loanRequests.status, "PENDING_REVIEW")));
   if (user.role === "CONSULTANT") {
-    const mine = and(eq(s.applications.consultantId, user.id), eq(s.applications.status, "ACTIVE"));
+    const mine = and(eq(s.applications.consultantId, user.id), inArray(s.applications.status, ["ACTIVE", "ON_HOLD"]));
     const services = user.services ?? [];
     const [elig, check, enq, changes, avail, refundsToReview] = await Promise.all([
       n(db.select({ n: count() }).from(s.applications).where(and(mine, eq(s.applications.stage, "ELIGIBILITY_REVIEW")))),
       n(db.select({ n: count() }).from(s.checklistItems).innerJoin(s.applications, eq(s.applications.id, s.checklistItems.applicationId)).where(and(mine, eq(s.checklistItems.state, "UPLOADED")))),
       n(db.select({ n: count() }).from(s.enquiries).where(eq(s.enquiries.status, "NEW"))),
       n(db.select({ n: count() }).from(s.amendmentRequests).innerJoin(s.applications, eq(s.applications.id, s.amendmentRequests.applicationId)).where(and(eq(s.applications.consultantId, user.id), eq(s.amendmentRequests.source, "CLIENT"), eq(s.amendmentRequests.status, "REQUESTED")))),
-      services.some((x) => x !== "FLIGHT") ? n(db.select({ n: count() }).from(s.applications).where(and(unassignedWhere, inArray(s.applications.service, services.filter((x) => x !== "FLIGHT") as ("WORK" | "STUDY" | "VISA")[])))) : Promise.resolve(0),
-      n(db.select({ n: count() }).from(s.refundRequests).innerJoin(s.applications, eq(s.applications.id, s.refundRequests.applicationId)).where(and(eq(s.applications.consultantId, user.id), eq(s.refundRequests.state, "SUBMITTED")))),
+      availableCount(services),
+      n(db.select({ n: count() }).from(s.refundRequests).innerJoin(s.applications, eq(s.applications.id, s.refundRequests.applicationId)).where(and(eq(s.applications.consultantId, user.id), inArray(s.refundRequests.state, ["SUBMITTED", "PENDING_INITIAL_REVIEW"])))),
     ]);
     return [
       { href: "/staff", label: "Overview", icon: "grid" },
@@ -42,6 +48,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
       { href: "/staff/clients/new", label: "Register a client", icon: "plus" },
       { href: "/staff/clients/new?existing=1", label: "Register existing client", icon: "upload" },
       { href: "/staff/final-collection", label: "Final collection uploads", icon: "upload", count: await remoteFinal(user.id) },
+      { href: "/staff/contracts", label: "Manual contracts", icon: "doc", count: await officeWaiting(user.id) },
       { href: "/staff/refunds", label: "Refund reviews", icon: "refund", count: refundsToReview },
       { href: "/staff/enquiries", label: "Enquiries", icon: "msg", count: enq },
       msgs,
@@ -52,7 +59,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
   if (user.role === "FINANCE") {
     const [unpaid, refunds, verify, amendFin] = await Promise.all([
       n(db.select({ n: count() }).from(s.invoices).where(and(inArray(s.invoices.status, ["ISSUED", "PARTIALLY_PAID"]), lt(s.invoices.dueDate, new Date(nowMs()))))),
-      n(db.select({ n: count() }).from(s.refundRequests).where(inArray(s.refundRequests.state, ["FINANCE_REVIEW", "PROCESSING"]))),
+      n(db.select({ n: count() }).from(s.refundRequests).where(inArray(s.refundRequests.state, [...REFUND_STAFF_TODO, "FINANCE_REVIEW"]))),
       pendingPay(),
       n(db.select({ n: count() }).from(s.amendmentRequests).where(eq(s.amendmentRequests.state, "PENDING_FINANCE"))),
     ]);
@@ -96,7 +103,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
   // ADMIN
   const [unassigned, refunds, enq, requests, verify, amendAdmin] = await Promise.all([
     n(db.select({ n: count() }).from(s.applications).where(and(isNull(s.applications.consultantId), eq(s.applications.status, "ACTIVE")))),
-    n(db.select({ n: count() }).from(s.refundRequests).where(inArray(s.refundRequests.state, ["ADMIN_APPROVAL"]))),
+    n(db.select({ n: count() }).from(s.refundRequests).where(inArray(s.refundRequests.state, [...REFUND_STAFF_TODO, "ADMIN_APPROVAL"]))),
     n(db.select({ n: count() }).from(s.enquiries).where(eq(s.enquiries.status, "NEW"))),
     n(db.select({ n: count() }).from(s.assignmentRequests).where(eq(s.assignmentRequests.status, "PENDING"))),
     pendingPay(),
@@ -114,6 +121,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
     { href: "/staff/finance", label: "Invoices", icon: "receipt" },
     { href: "/staff/finance/fees", label: "Service fees", icon: "tag" },
     { href: "/staff/final-collection", label: "Final collection uploads", icon: "upload", count: await remoteFinal() },
+    { href: "/staff/contracts", label: "Manual contracts", icon: "doc", count: await officeWaiting() },
     { href: "/staff/refunds", label: "Refunds", icon: "refund", count: refunds },
     { href: "/staff/amendments", label: "Amendments", icon: "amend", count: amendAdmin },
     { href: "/staff/finance/report", label: "Monthly reports", icon: "chart" },
@@ -134,6 +142,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   if (!isStaff(user.role)) redirect("/portal");
   return (
     <AppShell subtitle={`Staff dashboard · ${label(user.role)}`} roleLabel={label(user.role)} name={user.name} home={user.role === "CONTENT_MANAGER" ? "/staff/content" : "/staff"} items={await sections(user)}>
+      {user.role === "CONSULTANT" && <AvailableNotice services={user.services} />}
       {children}
     </AppShell>
   );
