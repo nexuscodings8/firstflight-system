@@ -199,7 +199,7 @@ test.describe.serial("existing client, visa-conditioned instalments and a third-
     await i2.getByLabel("Transaction reference").fill(`MM3-${stamp}`);
     await i2.getByLabel("Date paid").fill(today());
     await i2.getByLabel(/Proof of payment/).setInputFiles(PDF);
-    await i2.getByRole("button", { name: /Submit payment for INV-/ }).click();
+    await i2.getByRole("button", { name: /submit payment for INV-/i }).click();
     await ok(c.page, /Finance/);
     const f = await as(browser, "finance@firstflight.test");
     await f.page.goto("/staff/finance/verify");

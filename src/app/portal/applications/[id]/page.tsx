@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { rateOptions } from "@/lib/fx";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canUploadToApplication, canViewApplication } from "@/lib/permissions";
@@ -39,7 +40,7 @@ export default async function ClientApplication({ params, searchParams }: { para
         <VisaPanel app={app} mode="client" notices={n(["visa"])} />
         <OfferPanel app={app} mode="client" notices={n(["offer"])} />
         <AppointmentsPanel app={app} mode="client" notices={n(["appointments"])} />
-        <InvoicesPanel app={app} mode="client" notices={n(["payments"])} />
+        <InvoicesPanel app={app} mode="client" rates={await rateOptions()} notices={n(["payments"])} />
         <ContractPanel app={app} mode="client" notices={n(["contracts"])} />
         <AfterCompletion app={app} policy={await getRefundPolicy(app.service)} notices={n(["refunds", "reapplication"])} />
         <RequestsPanel app={app} mode="client" refund={app.status === "COMPLETED" ? undefined : await refundInfo(app)} notices={app.status === "COMPLETED" ? undefined : n(["refunds", "reapplication"])} />

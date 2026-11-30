@@ -3,6 +3,8 @@ import "server-only";
 // the PDF and the Excel file, so they can never disagree. Amounts stay as cents until displayed.
 import { COMPANY } from "@/lib/company";
 import { date } from "@/lib/format";
+import { amountText, rateText } from "@/lib/fx-calc";
+import { fxTransactions, rateHistory } from "@/lib/fx-report";
 import { auditTrail, balanceSheet, cashFlow, financialSummary, incomeStatement, journal, ledger, SOURCE_LABEL, trialBalance } from "./reports";
 
 export type Cell = string | number | null; // number = amount in cents
@@ -11,7 +13,9 @@ export type ReportDoc = { title: string; subtitle: string; columns: { label: str
 export const REPORTS: Record<string, string> = {
   income: "Income statement (profit and loss)", balance: "Balance sheet", cashflow: "Cash flow statement", trial: "Trial balance",
   summary: "Financial summary", audit: "Compliance and audit report", journal: "Journal", ledger: "Ledger",
+  rates: "Exchange rate history", fx: "Multi-currency transactions",
 };
+const stamp = (d: Date) => d.toLocaleString("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "short" });
 export const fmtAmount = (c: number, currency: string) => `${(c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
 
 export async function buildReport(type: string, o: { currency: string; from: string; to: string; accountId?: string | null; sourceType?: string | null }): Promise<ReportDoc | null> {
@@ -62,7 +66,7 @@ export async function buildReport(type: string, o: { currency: string; from: str
     const es = await journal({ currency: cur, from: o.from, to: o.to, sourceType: o.sourceType });
     const rows: DocRow[] = [];
     for (const e of es) {
-      rows.push({ cells: [date(e.entryDate), `${e.number}${e.reversedById ? " (reversed)" : ""}`, `${e.description}${e.sourceRef ? ` · ${e.sourceRef}` : ""} · ${e.process}${e.recordedBy ? ` · ${e.recordedBy.name}` : ""}`, null, null], kind: "section" });
+      rows.push({ cells: [date(e.entryDate), `${e.number}${e.reversedById ? " (reversed)" : ""}`, `${e.description}${e.sourceRef ? ` · ${e.sourceRef}` : ""} · ${e.process}${e.recordedBy ? ` · ${e.recordedBy.name}` : ""}${e.originalCurrency && e.exchangeRate ? ` · original ${amountText(Math.round(Number(e.originalAmount) * 100), e.originalCurrency)} at ${rateText(e.originalCurrency, e.exchangeRate)}` : ""}`, null, null], kind: "section" });
       for (const l of e.lines) rows.push({ cells: ["", l.account.code, `${l.account.name}${l.memo ? ` (${l.memo})` : ""}`, Number(l.debit) ? Math.round(Number(l.debit) * 100) : null, Number(l.credit) ? Math.round(Number(l.credit) * 100) : null] });
     }
     const dr = es.reduce((n, e) => n + e.lines.reduce((m, l) => m + Math.round(Number(l.debit) * 100), 0), 0);
@@ -76,6 +80,19 @@ export async function buildReport(type: string, o: { currency: string; from: str
     return { title: `${REPORTS.ledger}: ${l.account.code} ${l.account.name}`, subtitle: sub(period), columns: [{ label: "Date", width: 0.11 }, { label: "Entry", width: 0.13 }, { label: "Description", width: 0.34 }, { label: "Debit", amount: true, width: 0.14 }, { label: "Credit", amount: true, width: 0.14 }, { label: "Balance", amount: true, width: 0.14 }],
       rows: [{ cells: ["", "", "Opening balance", null, null, l.opening], kind: "total" }, ...l.rows.map((r) => ({ cells: [date(r.date), r.number, `${r.description}${r.ref ? ` · ${r.ref}` : ""}`, r.debit || null, r.credit || null, r.balance] })),
         { cells: ["", "", "Period totals and closing balance", l.debit, l.credit, l.closing], kind: "grand" }], notes: o.sourceType ? [`Showing ${SOURCE_LABEL[o.sourceType] ?? o.sourceType} lines only; balances include every line.`] : [] };
+  }
+  if (type === "rates") {
+    const h = await rateHistory();
+    return { title: REPORTS.rates, subtitle: `${COMPANY.legalName} · every rate ever set (rates are never edited) · RWF for 1 unit`, columns: [{ label: "Currency", width: 0.1 }, { label: "Rate", width: 0.2 }, { label: "Effective from", width: 0.2 }, { label: "Set by", width: 0.2 }, { label: "Recorded / note", width: 0.3 }],
+      rows: h.map((r) => ({ cells: [r.currency, rateText(r.currency, r.rate), stamp(r.effectiveFrom), `${r.createdBy.name}${r.createdBy.employeeNumber ? ` ${r.createdBy.employeeNumber}` : ""}`, `${stamp(r.createdAt)}${r.note ? ` · ${r.note}` : ""}`] })),
+      notes: ["A payment keeps the rate fixed when it was confirmed; a later rate never changes it."] };
+  }
+  if (type === "fx") {
+    const list = await fxTransactions(o.from, o.to);
+    const total = list.reduce((n, r) => n + (r.rwf ?? 0), 0);
+    return { title: REPORTS.fx, subtitle: `${COMPANY.legalName} · ${period} · original amounts with their RWF value`, columns: [{ label: "Date", width: 0.1 }, { label: "Record", width: 0.3 }, { label: "Original", width: 0.17 }, { label: "Rate", width: 0.2 }, { label: "RWF", amount: true, width: 0.13 }, { label: "Entry", width: 0.1 }],
+      rows: [...list.map((r) => ({ cells: [date(r.date), `${r.kind} ${r.ref}${r.who ? ` · ${r.who}` : ""}`, amountText(r.original, r.currency), r.rate ? rateText(r.currency, r.rate) : "rate not set", r.rwf, r.entry ?? "-"] as Cell[] })), { cells: ["", `Total (${list.length})`, "", "", total, ""], kind: "grand" }],
+      notes: ["RWF values are the ones fixed for each record (never recalculated at today's rate)."] };
   }
   if (type === "audit") {
     const a = await auditTrail(o.from, o.to);

@@ -176,7 +176,7 @@ test.describe.serial("client management upgrade", () => {
     await inv.getByLabel("Transaction reference").fill(`MM-${stamp}`);
     await inv.getByLabel("Date paid").fill(today());
     await inv.getByLabel(/Proof of payment/).setInputFiles(PDF);
-    await inv.getByRole("button", { name: /Submit payment for INV-/ }).click();
+    await inv.getByRole("button", { name: /submit payment for INV-/i }).click();
     await ok(c.page, /Finance/);
     // The same reference can't be submitted twice.
     await c.page.reload();
@@ -375,7 +375,7 @@ test.describe.serial("client management upgrade", () => {
     await inv.getByLabel("Transaction reference").fill(`MM2-${stamp}`);
     await inv.getByLabel("Date paid").fill(today());
     await inv.getByLabel(/Proof of payment/).setInputFiles(PDF);
-    await inv.getByRole("button", { name: /Submit payment for INV-/ }).click();
+    await inv.getByRole("button", { name: /submit payment for INV-/i }).click();
     await ok(c.page, /Finance/);
     const f = await as(browser, "finance@firstflight.test");
     await f.page.goto("/staff/finance/verify");

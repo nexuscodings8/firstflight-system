@@ -91,19 +91,20 @@ test.describe.serial("phase 5: fees, refunds, changes and flights", () => {
     // Pay the deposit invoice (first instalment).
     const deposit = f.page.locator("li", { hasText: "Instalment 1 of 3: Deposit" }).first();
     await deposit.getByText(/Record a payment on/).click();
-    await deposit.getByLabel(/Amount \(EUR\)/).fill("600");
+    await deposit.getByLabel("Amount", { exact: true }).fill("600");
     await deposit.getByLabel("Payment reference", { exact: true }).fill(`DEP-${stamp}`);
     await deposit.getByLabel("Date paid").fill(new Date().toISOString().slice(0, 10));
     await deposit.getByRole("button", { name: "Record payment and issue receipt" }).click();
     await expect(deposit.getByRole("link", { name: /^Receipt RC-/ })).toBeVisible();
     // The verified payment is in the books at once: one balanced entry, the receiving account up, work-abroad fees up.
     const rc = (await deposit.getByRole("link", { name: /^Receipt RC-/ }).textContent())!.match(/RC-\d{4}-\d{4}/)![0];
-    await f.page.goto(`/staff/accounting/journal?currency=EUR&q=${rc}&from=2020-01-01`);
+    await f.page.goto(`/staff/accounting/journal?currency=RWF&q=${rc}&from=2020-01-01`);
     const je = f.page.getByTestId("journal-entry");
     await expect(je).toHaveCount(1);
     await expect(je).toHaveAttribute("data-source", "CLIENT_PAYMENT");
     await expect(je.getByTestId("journal-line").first()).toContainText(/1000 Cash on hand|1010 Bank account|1020 Mobile money|1030 Card/);
-    await expect(je.getByTestId("journal-line").first()).toContainText("600.00 EUR");
+    await expect(je.getByTestId("journal-line").first()).toContainText("RWF"); // the books are in RWF
+    await expect(je.getByTestId("journal-fx")).toContainText(/^Original 600\.00 EUR at 1 EUR = [\d,]+ RWF/);
     await expect(je.getByTestId("journal-line").last()).toContainText("Service fees: Work Abroad");
 
     const c = await as(browser, "client@firstflight.test");

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { rateOptions } from "@/lib/fx";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -69,7 +70,7 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
         updatesFooter={work ? <div className="mt-5 border-t border-line pt-4"><h3 className="mb-2 text-base">Post an update or note</h3><UpdateForm applicationId={app.id} /></div> : undefined}
       >
         <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-          <InvoicesPanel app={app} mode={finance ? "finance" : "summary"} rules={rules} notices={n(["payments"])} />
+          <InvoicesPanel app={app} mode={finance ? "finance" : "summary"} rules={rules} rates={await rateOptions()} notices={n(["payments"])} />
           {work && <section className="card p-6"><h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} />}</section>}
         </div>
         <CompletionBox app={app} policy={await getRefundPolicy(app.service)} admin={user.role === "ADMIN"} />

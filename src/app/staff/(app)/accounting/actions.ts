@@ -13,12 +13,13 @@ import { isErr, storeUpload } from "@/lib/upload";
 import { cents, fromC } from "@/lib/commission-calc";
 import { postAdjustment, postExpense, syncAll } from "@/lib/accounting/post";
 import { totals, kigaliToday } from "@/lib/accounting/reports";
+import { rateAt, rateMoment } from "@/lib/fx";
+import { amountText, rateText, toRwf } from "@/lib/fx-calc";
 
 export type AState = { ok?: string; error?: string } | undefined;
 const str = (fd: FormData, k: string, max = 500) => String(fd.get(k) ?? "").trim().slice(0, max);
 const amountC = (raw: string) => { const v = raw.replace(/[,\s]/g, ""); return /^\d+(\.\d{1,2})?$/.test(v) ? cents(v) : null; };
 const dateOk = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= kigaliToday();
-const CURRENCIES = ["RWF", "USD", "EUR", "GBP", "CAD"];
 const refresh = () => revalidatePath("/staff/accounting", "layout");
 const other = (role: string) => (role === "ADMIN" ? "FINANCE" : "ADMIN");
 
@@ -30,7 +31,10 @@ export async function recordExpense(_: AState, fd: FormData): Promise<AState> {
   if (!dateOk(spentOn)) return { error: "Enter the expense date (not in the future)." };
   if (description.length < 3) return { error: "Describe the expense." };
   if (c === null || c <= 0) return { error: "Enter the amount." };
-  if (!CURRENCIES.includes(currency)) return { error: "Choose the currency." };
+  const spent = new Date(`${spentOn}T12:00:00+02:00`);
+  const fx = /^[A-Z]{3}$/.test(currency) ? await rateAt(db, currency, rateMoment(spent)) : null;
+  if (!fx) return { error: `There's no ${currency || "such"} exchange rate in effect for ${spentOn}. Choose RWF or set the rate under Accounting → Exchange rates.` };
+  const rwf = toRwf(c, fx.rate);
   const [acc] = await db.select().from(s.ledgerAccounts).where(and(eq(s.ledgerAccounts.id, str(fd, "accountId", 64)), eq(s.ledgerAccounts.type, "EXPENSE"), eq(s.ledgerAccounts.active, true)));
   const [from] = await db.select().from(s.ledgerAccounts).where(and(eq(s.ledgerAccounts.id, str(fd, "paidFromId", 64)), eq(s.ledgerAccounts.cash, true)));
   if (!acc) return { error: "Choose the expense category." };
@@ -39,9 +43,9 @@ export async function recordExpense(_: AState, fd: FormData): Promise<AState> {
   if (isErr(receipt)) return { error: receipt.error };
   const res = await db.transaction(async (tx) => {
     const reference = await nextRef(tx, "EX");
-    const [e] = await tx.insert(s.expenses).values({ reference, spentOn: new Date(`${spentOn}T12:00:00+02:00`), accountId: acc.id, paidFromId: from.id, description, supplier: str(fd, "supplier", 120) || null, amount: fromC(c), currency, paymentReference: str(fd, "paymentReference", 80) || null, receiptKey: receipt?.key ?? null, receiptName: receipt?.name ?? null, receiptMime: receipt?.mime ?? null, recordedById: user.id }).returning({ id: s.expenses.id });
+    const [e] = await tx.insert(s.expenses).values({ reference, spentOn: spent, exchangeRate: fx.rate, rwfAmount: fromC(rwf), accountId: acc.id, paidFromId: from.id, description, supplier: str(fd, "supplier", 120) || null, amount: fromC(c), currency, paymentReference: str(fd, "paymentReference", 80) || null, receiptKey: receipt?.key ?? null, receiptName: receipt?.name ?? null, receiptMime: receipt?.mime ?? null, recordedById: user.id }).returning({ id: s.expenses.id });
     const je = await postExpense(tx, e.id);
-    await logActivity(tx, { actorId: user.id, action: "accounting.expense", entityType: "expense", entityId: e.id, summary: `${user.name} recorded expense ${reference}: ${description}, ${money(fromC(c), currency)} (${acc.code} ${acc.name}, paid from ${from.name}); journal ${je?.number}` });
+    await logActivity(tx, { actorId: user.id, action: "accounting.expense", entityType: "expense", entityId: e.id, summary: `${user.name} recorded expense ${reference}: ${description}, ${money(fromC(c), currency)}${currency !== "RWF" ? ` = ${amountText(rwf, "RWF")} at ${rateText(currency, fx.rate)}` : ""} (${acc.code} ${acc.name}, paid from ${from.name}); journal ${je?.number}` });
     return { ok: `Expense ${reference} recorded and posted (${je?.number}).` };
   });
   refresh();
@@ -83,7 +87,7 @@ export async function proposeAdjustment(_: AState, fd: FormData): Promise<AState
   if (!["CORRECTION", "RECONCILIATION", "OTHER"].includes(kind)) return { error: "Choose the type of adjustment." };
   if (!dateOk(entryDate)) return { error: "Enter the date of the adjustment (not in the future)." };
   if (description.length < 3 || reason.length < 5) return { error: "Describe the adjustment and give the reason." };
-  if (!CURRENCIES.includes(currency)) return { error: "Choose the currency." };
+  if (currency !== "RWF") return { error: "The books are kept in RWF: enter the amounts in RWF." };
   const l = readLines(fd);
   if ("error" in l) return l;
   const accs = await db.select({ id: s.ledgerAccounts.id }).from(s.ledgerAccounts).where(inArray(s.ledgerAccounts.id, l.lines.map((x) => x.accountId)));
@@ -146,7 +150,7 @@ export async function recordReconciliation(_: AState, fd: FormData): Promise<ASt
   const raw = str(fd, "statementBalance", 30).replace(/[,\s]/g, "");
   if (!dateOk(asOf)) return { error: "Enter the statement date (not in the future)." };
   if (!/^-?\d+(\.\d{1,2})?$/.test(raw)) return { error: "Enter the balance on the statement." };
-  if (!CURRENCIES.includes(currency)) return { error: "Choose the currency." };
+  if (currency !== "RWF") return { error: "The books are kept in RWF: enter the amounts in RWF." };
   const [acc] = await db.select().from(s.ledgerAccounts).where(and(eq(s.ledgerAccounts.id, str(fd, "accountId", 64)), eq(s.ledgerAccounts.cash, true)));
   if (!acc) return { error: "Choose the cash, bank or mobile money account." };
   const t = (await totals({ currency, to: asOf })).get(acc.id) ?? { debit: 0, credit: 0 };

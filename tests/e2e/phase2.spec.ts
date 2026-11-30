@@ -106,7 +106,7 @@ test.describe.serial("phase 2: staff workflows", () => {
 
     const record = async (amount: string, ref: string) => {
       await f.page.getByText(/Record a payment on INV-/).first().click();
-      await f.page.getByLabel("Amount (USD)").fill(amount);
+      await f.page.getByRole("group").filter({ hasText: /Record a payment on INV-/ }).getByLabel("Amount", { exact: true }).fill(amount);
       await f.page.getByLabel("Method").selectOption({ label: "Mobile money" });
       await f.page.getByLabel("Payment reference", { exact: true }).fill(ref);
       await f.page.getByLabel("Date paid").fill(new Date().toISOString().slice(0, 10));

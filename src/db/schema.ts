@@ -296,6 +296,15 @@ export const payments = pgTable("payments", {
   loanProvider: text("loan_provider"),
   receiptSentAt: timestamp("receipt_sent_at", { withTimezone: true }),
   historical: boolean("historical").notNull().default(false), // paid before the platform, validated by Finance
+  // Multi-currency: what the client actually paid, the rate applied, and the RWF value used by the books.
+  // "amount" above is what it counts for on the invoice (invoice currency). Fixed once set (database rule).
+  originalAmount: numeric("original_amount", { precision: 14, scale: 2 }),
+  originalCurrency: text("original_currency"),
+  exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }), // RWF per 1 unit of the original currency
+  rateId: text("rate_id"),
+  rwfAmount: numeric("rwf_amount", { precision: 16, scale: 2 }),
+  invoiceRate: numeric("invoice_rate", { precision: 18, scale: 6 }), // RWF per 1 unit of the invoice currency (cross rate)
+  rateAppliedAt: timestamp("rate_applied_at", { withTimezone: true }),
   recordedById: text("recorded_by_id").notNull().references(() => users.id),
   createdAt: created(),
 }, (t) => [index("payments_invoice_idx").on(t.invoiceId)]);
@@ -366,7 +375,7 @@ export const refundRequests = pgTable("refund_requests", {
   deductions: jsonb("deductions").$type<{ reason: string; amount: string }[]>(),
   totalDeductions: numeric("total_deductions", { precision: 12, scale: 2 }),
   finalAmount: numeric("final_amount", { precision: 12, scale: 2 }),
-  paymentSchedule: jsonb("payment_schedule").$type<{ amount: string; dueDate: string; paidAt?: string; reference?: string; method?: string; recordedById?: string }[]>(),
+  paymentSchedule: jsonb("payment_schedule").$type<{ amount: string; dueDate: string; paidAt?: string; reference?: string; method?: string; recordedById?: string; rate?: string; rwf?: string }[]>(),
   receiptNumber: text("receipt_number"),
   createdAt: created(),
   updatedAt: updated(),
@@ -527,6 +536,15 @@ export const paymentSubmissions = pgTable("payment_submissions", {
   reviewedById: text("reviewed_by_id").references(() => users.id),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   paymentId: text("payment_id").references(() => payments.id),
+  // The currency the client paid in, and the rates locked when they confirmed (applied when Finance approves).
+  originalAmount: numeric("original_amount", { precision: 14, scale: 2 }),
+  originalCurrency: text("original_currency"),
+  exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }),
+  rateId: text("rate_id"),
+  rwfAmount: numeric("rwf_amount", { precision: 16, scale: 2 }),
+  invoiceRate: numeric("invoice_rate", { precision: 18, scale: 6 }),
+  invoiceRateId: text("invoice_rate_id"),
+  rateLockedAt: timestamp("rate_locked_at", { withTimezone: true }),
   createdAt: created(),
 }, (t) => [index("payment_submissions_status_idx").on(t.status), index("payment_submissions_invoice_idx").on(t.invoiceId)]);
 
@@ -1007,6 +1025,10 @@ export const journalEntries = pgTable("journal_entries", {
   process: text("process").notNull(), // what posted it, in words
   reversesId: text("reverses_id"), // a reversal entry points to the entry it reverses
   reversedById: text("reversed_by_id"), // set once, when an approved reversal is posted
+  // Foreign-currency source: the original amount and the rate used to get the RWF lines.
+  originalAmount: numeric("original_amount", { precision: 14, scale: 2 }),
+  originalCurrency: text("original_currency"),
+  exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }),
   createdAt: created(),
 }, (t) => [uniqueIndex("journal_one_per_source").on(t.sourceType, t.sourceId), index("journal_date_idx").on(t.entryDate)]);
 
@@ -1030,6 +1052,8 @@ export const expenses = pgTable("expenses", {
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
   currency: text("currency").notNull(),
   paymentReference: text("payment_reference"),
+  exchangeRate: numeric("exchange_rate", { precision: 18, scale: 6 }), // RWF per 1 unit of the expense currency
+  rwfAmount: numeric("rwf_amount", { precision: 16, scale: 2 }),
   receiptKey: text("receipt_key"), receiptName: text("receipt_name"), receiptMime: text("receipt_mime"),
   recordedById: text("recorded_by_id").notNull().references(() => users.id),
   createdAt: created(),
@@ -1094,4 +1118,27 @@ export const reconciliationsRelations = relations(reconciliations, ({ one }) => 
   account: one(ledgerAccounts, { fields: [reconciliations.accountId], references: [ledgerAccounts.id] }),
   createdBy: one(users, { fields: [reconciliations.createdById], references: [users.id], relationName: "reconCreator" }),
   adjustment: one(accountingAdjustments, { fields: [reconciliations.adjustmentId], references: [accountingAdjustments.id] }),
+}));
+
+// ---------- currencies and exchange rates (RWF is the accounting currency) ----------
+export const currencies = pgTable("currencies", {
+  code: text("code").primaryKey(), // ISO 4217
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: created(),
+});
+// Every rate is a new row with the moment it takes effect: rates are never edited (database rule), so a
+// payment's rate snapshot always matches the rate history.
+export const exchangeRates = pgTable("exchange_rates", {
+  id: id(),
+  currency: text("currency").notNull().references(() => currencies.code),
+  rate: numeric("rate", { precision: 18, scale: 6 }).notNull(), // RWF for 1 unit of the currency
+  effectiveFrom: timestamp("effective_from", { withTimezone: true }).notNull(),
+  note: text("note"),
+  createdById: text("created_by_id").notNull().references(() => users.id),
+  createdAt: created(),
+}, (t) => [index("exchange_rates_lookup").on(t.currency, t.effectiveFrom)]);
+export const exchangeRatesRelations = relations(exchangeRates, ({ one }) => ({
+  createdBy: one(users, { fields: [exchangeRates.createdById], references: [users.id], relationName: "rateCreator" }),
 }));

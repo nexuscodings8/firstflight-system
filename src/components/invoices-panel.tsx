@@ -10,6 +10,8 @@ import { date, label, money } from "@/lib/format";
 import type { FullApplication } from "@/lib/applications";
 import { ActionForm } from "./action-form";
 import { PaymentSubmitForm } from "./payment-submit-form";
+import { FxAmount, type RateOpt } from "./fx-amount";
+import { amountText, rateText, toRwf } from "@/lib/fx-calc";
 import { LoanRequestForm } from "./loan-request-form";
 import { sendToClient } from "@/app/staff/(app)/finance/billing-actions";
 
@@ -24,14 +26,14 @@ export const INVOICE_BADGE: Record<string, string> = {
 type RuleChoice = { id: string; name: string; amount: string; currency: string; installments: unknown };
 
 /** Consultants see whether each instalment is cleared, never amounts or payment details. */
-function Clearance({ app }: { app: FullApplication }) {
+function Clearance({ app, rates }: { app: FullApplication; rates: RateOpt[] }) {
   const invs = app.invoices.filter((i) => i.status !== "VOID").sort((a, b) => +a.createdAt - +b.createdAt);
   const now = nowMs();
   const state = (i: (typeof invs)[number]) => i.status === "PAID" ? ["Cleared", "bg-emerald-50 text-emerald-700"] : i.dueDate && +i.dueDate < now ? ["Overdue", "bg-red-50 text-red-700"] : i.status === "PARTIALLY_PAID" ? ["Part paid", "bg-blue-50 text-brand"] : ["Not paid yet", "bg-amber-50 text-amber-800"];
   return (
     <section className="card p-6" aria-labelledby="clr-h">
       <h2 id="clr-h" className="text-xl">Payment clearance</h2>
-      <p className="mt-1 text-sm muted">Amounts and payment details are kept with Finance. You&apos;re notified when a payment is recorded.</p>
+      <p className="mt-1 text-sm muted">Invoices and payment proofs are kept with Finance. You&apos;re notified when a payment is recorded.</p>
       {scheduleRows(app).length > 0 && (
         <ol className="mt-3 divide-y divide-line" aria-label="Instalment schedule">
           {scheduleRows(app).map((r) => <li key={r.i} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm" data-testid="instalment"><span>Instalment {r.i + 1}: {r.label}<span className="muted"> · {r.historical ? "paid before the platform" : conditionText(r.condition, "staff").toLowerCase()}</span></span><span className={`badge ${ROW_BADGE[r.state][1]}`}>{r.state === "PAID" ? "Cleared" : ROW_BADGE[r.state][0]}</span></li>)}
@@ -40,6 +42,14 @@ function Clearance({ app }: { app: FullApplication }) {
       {scheduleRows(app).length ? null : invs.length ? <ul className="mt-3 divide-y divide-line">{invs.map((i) => { const [t, c] = state(i); return <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"><span>{i.description}{i.dueDate ? <span className="muted"> · due {date(i.dueDate)}</span> : null}</span><span className={`badge ${c}`}>{t}</span></li>; })}</ul>
         : <p className="mt-2 text-sm muted">No fees issued yet.</p>}
       {invs.length > 0 && <p className="mt-3 text-sm font-semibold">{invs.every((i) => i.status === "PAID") ? "All issued fees are cleared." : "Some fees are not cleared yet."}</p>}
+      {app.feePlan ? <RwfSummary app={app} plan={app.feePlan as FeePlan} rates={rates} rows={scheduleRows(app)} /> : null}
+      {invs.some((i) => i.payments.length) && (
+        <ul className="mt-3 divide-y divide-line text-sm" aria-label="Payments received">
+          {invs.flatMap((i) => i.payments.map((p) => ({ p, cur: i.currency }))).sort((a, b) => +a.p.paidAt - +b.p.paidAt).map(({ p, cur }) => {
+            const oc = p.originalCurrency ?? cur;
+            return <li key={p.id} className="py-2" data-testid="payment-line">{date(p.paidAt)} · {p.originalAmount ? amountText(Math.round(Number(p.originalAmount) * 100), oc) : money(p.amount, cur)}{p.exchangeRate && oc !== "RWF" ? ` · ${rateText(oc, p.exchangeRate)}` : ""}{p.rwfAmount ? ` · ${amountText(Math.round(Number(p.rwfAmount) * 100), "RWF")}` : ""} · {p.receiptNumber}</li>;
+          })}
+        </ul>)}
     </section>
   );
 }
@@ -61,7 +71,7 @@ const ROW_BADGE: Record<RowView["state"], [string, string]> = {
   SCHEDULED: ["Scheduled", "bg-slate-100 text-slate-600"], HISTORICAL_PENDING: ["Paid before the platform: Finance confirming", "bg-slate-100 text-slate-600"],
 };
 
-function ScheduleBox({ app, rules, finance, client }: { app: FullApplication; rules: RuleChoice[]; finance: boolean; client: boolean }) {
+function ScheduleBox({ app, rules, finance, client, rates }: { app: FullApplication; rules: RuleChoice[]; finance: boolean; client: boolean; rates: RateOpt[] }) {
   const plan = app.feePlan as FeePlan | null;
   const confirmed = planConfirmed(plan);
   const rows = scheduleRows(app);
@@ -100,6 +110,7 @@ function ScheduleBox({ app, rules, finance, client }: { app: FullApplication; ru
         <div><p className="text-xs muted">Payable now</p><p className="font-display text-xl font-extrabold text-amber-800" data-testid="amount-payable">{money(fromCents(payable), plan.currency)}</p></div>
         <div><p className="text-xs muted">Scheduled for later</p><p className="font-display text-xl font-extrabold">{money(fromCents(scheduled), plan.currency)}</p></div>
       </div>
+      <RwfSummary app={app} plan={plan} rates={rates} rows={rows} />
       <p className="mt-2 text-sm">Remaining balance: <strong data-testid="remaining">{money(fromCents(Math.max(total - paid, 0)), plan.currency)}</strong>{refunded > 0 && <> · Refunded: <strong>{money(fromCents(refunded), plan.currency)}</strong></>}</p>
       {!confirmed && <p className="mt-2 rounded-lg bg-white p-2 text-sm">{client ? "Your price is locked in. Finance will confirm the payment schedule at the initial invoice stage, and you'll only be asked to pay each instalment when it becomes payable." : "Draft: price locked when the client applied. Confirm the schedule at initial invoicing; nothing is invoiced before that."}</p>}
       <ol className="mt-3 divide-y divide-line rounded-xl bg-white" aria-label="Instalment schedule">
@@ -125,8 +136,8 @@ function ScheduleBox({ app, rules, finance, client }: { app: FullApplication; ru
   );
 }
 
-export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApplication; mode: "client" | "finance" | "summary"; rules?: RuleChoice[]; notices?: React.ReactNode }) {
-  if (mode === "summary") return <Clearance app={app} />;
+export function InvoicesPanel({ app, mode, rules = [], notices, rates = [] }: { app: FullApplication; mode: "client" | "finance" | "summary"; rules?: RuleChoice[]; notices?: React.ReactNode; rates?: RateOpt[] }) {
+  if (mode === "summary") return <Clearance app={app} rates={rates} />;
   const invs = [...app.invoices].sort((a, b) => +a.createdAt - +b.createdAt);
   const subs = app.paymentSubmissions ?? [];
   const loans = app.loanRequests ?? [];
@@ -143,7 +154,7 @@ export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApp
         {open.length > 0 && <p className="text-sm font-semibold">{dueText ? <>Balance due: <span className="text-amber-800">{dueText}</span></> : <span className="text-emerald-700">Fully paid</span>}</p>}
       </div>
       {notices}
-      <ScheduleBox app={app} rules={rules} finance={mode === "finance"} client={mode === "client"} />
+      <ScheduleBox rates={rates} app={app} rules={rules} finance={mode === "finance"} client={mode === "client"} />
       {!invs.length && <p className="mt-2 text-sm muted">{mode === "client" ? "No invoices yet. You're invoiced for each instalment only when it becomes payable." : "No invoices on this application yet."}</p>}
       <ul className="mt-3 divide-y divide-line">
         {invs.map((inv) => {
@@ -165,7 +176,7 @@ export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApp
               )}
               {subs.filter((x) => x.invoiceId === inv.id && x.status !== "APPROVED").map((x) => (
                 <p key={x.id} className={`mt-2 rounded-lg px-3 py-2 text-sm ${x.status === "PENDING" ? "bg-blue-50" : "bg-red-50"}`}>
-                  {x.status === "PENDING" ? "Waiting for Finance: " : "Not accepted: "}{money(x.amount, inv.currency)} · {PAYMENT_METHOD_LABEL[x.method]}{x.loanFunded ? ` (loan: ${x.loanProvider})` : ""} · {x.reference} · submitted {date(x.createdAt)}
+                  {x.status === "PENDING" ? "Waiting for Finance: " : "Not accepted: "}{x.originalCurrency && x.originalCurrency !== inv.currency ? <>{amountText(Math.round(Number(x.originalAmount) * 100), x.originalCurrency)} (counts as {money(x.amount, inv.currency)})</> : money(x.amount, inv.currency)}{x.exchangeRate && x.rwfAmount && (x.originalCurrency ?? inv.currency) !== "RWF" ? ` · ${rateText(x.originalCurrency ?? inv.currency, x.exchangeRate)} = ${amountText(Math.round(Number(x.rwfAmount) * 100), "RWF")} (rate locked)` : ""} · {PAYMENT_METHOD_LABEL[x.method]}{x.loanFunded ? ` (loan: ${x.loanProvider})` : ""} · {x.reference} · submitted {date(x.createdAt)}
                   {x.status === "REJECTED" && x.rejectionReason && <span className="block font-semibold text-red-800">{x.rejectionReason}</span>}
                   {x.status === "PENDING" && mode === "finance" && <Link className="ml-2 font-semibold text-brand underline" href="/staff/finance/verify">Verify</Link>}
                 </p>
@@ -184,7 +195,7 @@ export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApp
                 return <>
                   <details className="mt-3 rounded-xl border border-line p-3">
                     <summary className="cursor-pointer text-sm font-semibold text-brand">{loanOk ? "Pay final instalment" : `I've paid ${inv.number}: submit payment`}</summary>
-                    <PaymentSubmitForm invoiceId={inv.id} number={inv.number} currency={inv.currency} due={fromCents(Math.max(b.due - pendingSubs, 0))} />
+                    <PaymentSubmitForm invoiceId={inv.id} number={inv.number} currency={inv.currency} due={fromCents(Math.max(b.due - pendingSubs, 0))} rates={rates} />
                   </details>
                   {loanOk && (
                     <details className="mt-2 rounded-xl border border-line p-3">
@@ -198,7 +209,7 @@ export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApp
                 <ul className="mt-2 space-y-1 text-sm">
                   {inv.payments.map((p) => (
                     <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-mist px-3 py-1.5">
-                      <span>{money(p.amount, inv.currency)} · {PAYMENT_METHOD_LABEL[p.method]}{p.loanFunded ? ` (loan: ${p.loanProvider})` : ""} · {date(p.paidAt)} ·</span>
+                      <span data-testid="payment-line">{p.originalCurrency && p.originalCurrency !== inv.currency ? `${amountText(Math.round(Number(p.originalAmount) * 100), p.originalCurrency)} paid, counted as ${money(p.amount, inv.currency)}` : money(p.amount, inv.currency)}{p.rwfAmount && (p.originalCurrency ?? inv.currency) !== "RWF" ? ` · ${rateText(p.originalCurrency ?? inv.currency, p.exchangeRate!)} · ${amountText(Math.round(Number(p.rwfAmount) * 100), "RWF")}` : ""} · {PAYMENT_METHOD_LABEL[p.method]}{p.loanFunded ? ` (loan: ${p.loanProvider})` : ""} · {date(p.paidAt)} · Approved ·</span>
                       <Link className="font-semibold text-brand underline" href={`/billing/receipts/${p.id}`}>Receipt {p.receiptNumber}</Link>
                       <a className="text-brand underline" href={`/billing/receipts/${p.id}/pdf`}>PDF</a>
                       {mode === "finance" && <ActionForm action={sendToClient} submit={p.receiptSentAt ? "Send again" : "Send receipt to client"} className="ml-auto grid" buttonClass="text-xs font-semibold text-brand underline" resetOnSuccess={false}><input type="hidden" name="kind" value="receipt" /><input type="hidden" name="id" value={p.id} /></ActionForm>}
@@ -211,7 +222,7 @@ export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApp
                   <summary className="cursor-pointer text-sm font-semibold text-brand">Record a payment on {inv.number}</summary>
                   <ActionForm action={recordPayment} submit="Record payment and issue receipt" pendingLabel="Recording…" className="mt-3 grid gap-3 sm:grid-cols-2">
                     <input type="hidden" name="invoiceId" value={inv.id} />
-                    <div><label className="label" htmlFor={`pa-${inv.id}`}>Amount ({inv.currency})</label><input id={`pa-${inv.id}`} name="amount" inputMode="decimal" className="input" defaultValue={fromCents(b.due)} required /></div>
+                    <FxAmount id={`pa-${inv.id}`} rates={rates} invoiceCurrency={inv.currency} defaultAmount={fromCents(b.due)} label="Amount" />
                     <div><label className="label" htmlFor={`pm-${inv.id}`}>Method</label><select id={`pm-${inv.id}`} name="method" className="input" required defaultValue="MOBILE_MONEY">{Object.entries(PAYMENT_METHOD_LABEL).filter(([k]) => k !== "LOAN").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
                     <div><label className="label" htmlFor={`pr-${inv.id}`}>Payment reference</label><input id={`pr-${inv.id}`} name="reference" className="input" placeholder="Transaction ID or cash book number" required maxLength={80} /></div>
                     <div><label className="label" htmlFor={`pd-${inv.id}`}>Date paid</label><input id={`pd-${inv.id}`} name="paidAt" type="date" className="input" required /></div>
@@ -246,5 +257,34 @@ export function InvoicesPanel({ app, mode, rules = [], notices }: { app: FullApp
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The account in RWF: what was paid is the sum of each payment's own RWF value (its rate on the day it was
+ * confirmed), never today's rate applied to the total. What's left is shown at today's rate, labelled as such.
+ */
+function RwfSummary({ app, plan, rates, rows }: { app: FullApplication; plan: FeePlan; rates: RateOpt[]; rows: ReturnType<typeof scheduleRows> }) {
+  const pays = app.invoices.filter((x) => x.status !== "VOID").flatMap((x) => x.payments);
+  const known = pays.filter((p) => p.rwfAmount !== null);
+  const paidRwf = known.reduce((n, p) => n + Math.round(Number(p.rwfAmount) * 100), 0);
+  const live = app.invoices.filter((x) => x.status !== "VOID" && x.currency === plan.currency);
+  const paidPlan = live.reduce((n, x) => n + balanceOf(x).paid, 0);
+  const left = Math.max(Math.round(Number(plan.amount) * 100) - paidPlan, 0);
+  const rate = plan.currency === "RWF" ? "1" : rates.find((r) => r.currency === plan.currency)?.rate;
+  const leftRwf = rate ? toRwf(left, rate) : null;
+  const paidCount = rows.filter((r) => r.state === "PAID").length;
+  return (
+    <div className="mt-3 rounded-xl border border-brand/20 bg-white p-3 text-sm" data-testid="rwf-summary">
+      <p className="font-semibold">Account in RWF</p>
+      <dl className="mt-1 grid gap-1 sm:grid-cols-3">
+        <div><dt className="muted">Total service fees</dt><dd className="font-semibold" data-testid="rwf-total">{leftRwf !== null ? amountText(paidRwf + leftRwf, "RWF") : "-"}</dd></div>
+        <div><dt className="muted">Total paid</dt><dd className="font-semibold text-emerald-700" data-testid="rwf-paid">{amountText(paidRwf, "RWF")}</dd></div>
+        <div><dt className="muted">Remaining balance</dt><dd className="font-semibold" data-testid="rwf-remaining">{leftRwf !== null ? amountText(leftRwf, "RWF") : `rate for ${plan.currency} not set`}</dd></div>
+        <div><dt className="muted">Instalments paid</dt><dd className="font-semibold" data-testid="rwf-paid-count">{paidCount}</dd></div>
+        <div><dt className="muted">Outstanding instalments</dt><dd className="font-semibold" data-testid="rwf-open-count">{rows.length - paidCount}</dd></div>
+      </dl>
+      <p className="mt-1 text-xs muted">Paid amounts use each payment&apos;s own recorded RWF value.{plan.currency !== "RWF" && rate ? ` The remaining balance uses today's rate (${rateText(plan.currency, rate)}) and will be fixed when you pay.` : ""}{known.length < pays.length ? ` ${pays.length - known.length} earlier payment(s) are waiting for their historical rate.` : ""}</p>
+    </div>
   );
 }

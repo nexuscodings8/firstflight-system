@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const TABS = [["/staff/accounting", "Dashboard"], ["/staff/accounting/journal", "Journal"], ["/staff/accounting/ledger", "Ledgers"], ["/staff/accounting/expenses", "Expenses"], ["/staff/accounting/adjustments", "Controls and adjustments"], ["/staff/accounting/reports", "Financial statements and reports"], ["/staff/accounting/accounts", "Chart of accounts"]] as const;
+const TABS = [["/staff/accounting", "Dashboard"], ["/staff/accounting/journal", "Journal"], ["/staff/accounting/ledger", "Ledgers"], ["/staff/accounting/expenses", "Expenses"], ["/staff/accounting/adjustments", "Controls and adjustments"], ["/staff/accounting/reports", "Financial statements and reports"], ["/staff/accounting/accounts", "Chart of accounts"], ["/staff/accounting/rates", "Exchange rates"]] as const;
 
 export function AccountingNav() {
   const p = usePathname();

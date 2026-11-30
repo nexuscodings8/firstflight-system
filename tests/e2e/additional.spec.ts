@@ -117,7 +117,7 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     await f.page.reload();
     const first = f.page.locator("li", { hasText: "Instalment 1 of 2: Application fee" }).first();
     await first.getByText(/Record a payment on/).click();
-    await first.getByLabel(/Amount \(USD\)/).fill("450");
+    await first.getByLabel("Amount", { exact: true }).fill("450");
     await first.getByLabel("Payment reference", { exact: true }).fill(`AF-${stamp}`);
     await first.getByLabel("Date paid").fill(today());
     await first.getByRole("button", { name: "Record payment and issue receipt" }).click();
@@ -337,10 +337,14 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     await expect(f.page.getByText(`RFA-${stamp}, RFB-${stamp}`)).toBeVisible();
     // Each refund payment is in the books (refunds to clients up, mobile money down).
     const rf = (await row.textContent())!.match(/RF-\d{4}-\d{4}/)![0];
-    await f.page.goto(`/staff/accounting/journal?currency=USD&source=REFUND_PAYOUT&q=${rf}&from=2020-01-01`);
+    await f.page.goto(`/staff/accounting/journal?currency=RWF&source=REFUND_PAYOUT&q=${rf}&from=2020-01-01`);
     await expect(f.page.getByTestId("journal-entry")).toHaveCount(2);
     await expect(f.page.getByTestId("journal-entry").first()).toContainText("Refunds to clients");
-    await expect(f.page.getByTestId("journal-totals")).toContainText("debits 400.00 USD");
+    // Posted in RWF at the rate of the day paid; each keeps its original USD amount (400 USD in all).
+    await expect(f.page.getByTestId("journal-totals")).toContainText(/debits [\d,]+\.00 RWF .* balanced/);
+    await expect(f.page.getByTestId("journal-fx")).toHaveCount(2);
+    const orig = (await f.page.getByTestId("journal-fx").allTextContents()).map((x) => Number(x.match(/Original ([\d,.]+) USD/)![1].replace(/,/g, "")));
+    expect(orig.reduce((n, x) => n + x, 0)).toBe(400);
 
     await a.page.goto("/staff/activity?q=" + encodeURIComponent(reference));
     await expect(a.page.getByText(/approved RF-\d{4}-\d{4} \(FF-SA-\d{4}-\d{4}\) for payment: paid \$450, deductions \$50/).first()).toBeVisible();

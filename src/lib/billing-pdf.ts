@@ -1,4 +1,5 @@
 import "server-only";
+import { amountText, rateText } from "./fx-calc";
 import { asc, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { PAYMENT_METHOD_LABEL, balanceOf, fromCents } from "./finance";
@@ -27,8 +28,9 @@ export async function receiptPdf(pay: NonNullable<Awaited<ReturnType<typeof load
   const upTo = inv.payments.filter((x) => +x.paidAt < +pay.paidAt || (+x.paidAt === +pay.paidAt && x.receiptNumber <= pay.receiptNumber));
   const after = balanceOf({ ...inv, status: "ISSUED", payments: upTo });
   await p.text(`Received from ${inv.application.client.name} (${inv.application.client.email}) the sum of:`);
-  await p.text(money(pay.amount, inv.currency), { size: 24, bold: true, color: "brand", gap: 12 });
-  await p.pairs([["For invoice", `${inv.number}: ${inv.description}`], ["Application", inv.application.reference], ["Date paid", date(pay.paidAt)], ["Method", `${PAYMENT_METHOD_LABEL[pay.method]}${pay.loanFunded ? ` (loan: ${pay.loanProvider})` : ""}`], ["Payment reference", pay.reference], ["Approved by", `${pay.recordedBy.name}, FIRST FLIGHT`], ["Invoice total", money(inv.amount, inv.currency)], ["Balance after this payment", money(fromCents(after.due), inv.currency)]]);
+  const fx = pay.originalCurrency && pay.exchangeRate && pay.rwfAmount && pay.originalCurrency !== "RWF";
+  await p.text(pay.originalCurrency && pay.originalAmount ? money(pay.originalAmount, pay.originalCurrency) : money(pay.amount, inv.currency), { size: 24, bold: true, color: "brand", gap: 12 });
+  await p.pairs([...(fx ? [["Exchange rate", rateText(pay.originalCurrency!, pay.exchangeRate!)], ["RWF equivalent", amountText(Math.round(Number(pay.rwfAmount) * 100), "RWF")]] as [string, string][] : []), ...(pay.originalCurrency && pay.originalCurrency !== inv.currency ? [["Counted on the invoice as", money(pay.amount, inv.currency)]] as [string, string][] : []), ["For invoice", `${inv.number}: ${inv.description}`], ["Application", inv.application.reference], ["Date paid", date(pay.paidAt)], ["Method", `${PAYMENT_METHOD_LABEL[pay.method]}${pay.loanFunded ? ` (loan: ${pay.loanProvider})` : ""}`], ["Payment reference", pay.reference], ["Approved by", `${pay.recordedBy.name}, FIRST FLIGHT`], ["Invoice total", money(inv.amount, inv.currency)], ["Balance after this payment", money(fromCents(after.due), inv.currency)]]);
   await p.text("Thank you for your payment. Keep this receipt for your records.", { color: "muted", size: 9 });
   return p.bytes();
 }

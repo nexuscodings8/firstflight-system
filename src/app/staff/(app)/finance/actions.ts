@@ -1,5 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { rateMoment } from "@/lib/fx";
+import { amountText, rateText } from "@/lib/fx-calc";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -61,15 +63,17 @@ export async function recordPayment(_: FinState, fd: FormData): Promise<FinState
   if (reference.length < 3) return { error: "Enter the payment reference from the bank, mobile money or cash book." };
   if (Number.isNaN(paidAt.getTime()) || paidAt.getTime() > Date.now() + 86_400_000) return { error: "Enter a valid payment date (not in the future)." };
   const { due } = balanceOf(inv);
+  const currency = str(fd, "currency", 3) || inv.currency;
+  if (!/^[A-Z]{3}$/.test(currency)) return { error: "Choose the currency the client paid in." };
   if (due === 0) return { error: "This invoice is already fully paid." };
-  if (cents > due) return { error: `That is more than the balance of ${money(fromCents(due), inv.currency)}.` };
+  if (currency === inv.currency && cents > due) return { error: `That is more than the balance of ${money(fromCents(due), inv.currency)}.` };
   const dupe = await db.query.payments.findFirst({ where: eq(s.payments.reference, reference), with: { invoice: { columns: { number: true } } } });
   if (dupe) return { error: `Reference ${reference} was already recorded on ${dupe.invoice.number} (receipt ${dupe.receiptNumber}). Check you are not entering the same payment twice.` };
   // Loans are never recorded here: they go through a loan request on an eligible third instalment.
   if (fd.get("loanFunded")) return { error: "Loan-based payments are approved under Loan requests, only for an eligible third instalment." };
   let pay;
   try {
-    pay = (await db.transaction((tx) => approvePaymentTx(tx, { invoiceId: inv.id, cents, method, reference, paidAt, note, actor: user }))).payment;
+    pay = (await db.transaction((tx) => approvePaymentTx(tx, { invoiceId: inv.id, cents, method, reference, paidAt, note, actor: user, paid: { cents, currency }, rateAt: rateMoment(paidAt) }))).payment;
   } catch (e) {
     const msg = paymentError(e, reference);
     if (msg) return { error: msg };
@@ -77,7 +81,7 @@ export async function recordPayment(_: FinState, fd: FormData): Promise<FinState
   }
   await emailUser(inv.application.clientId, `Receipt ${pay.receiptNumber} from FIRST FLIGHT`, `We received your payment of ${money(pay.amount, inv.currency)} for invoice ${inv.number} (${inv.description}). Thank you.\n\nReceipt number: ${pay.receiptNumber}`, `/billing/receipts/${pay.id}`);
   refresh(inv.applicationId);
-  return { ok: `Payment recorded. Receipt ${pay.receiptNumber} issued.` };
+  return { ok: `Payment recorded. Receipt ${pay.receiptNumber} issued. ${amountText(Math.round(Number(pay.originalAmount) * 100), pay.originalCurrency!)}${pay.originalCurrency !== "RWF" ? ` at ${rateText(pay.originalCurrency!, pay.exchangeRate!)} = ${amountText(Math.round(Number(pay.rwfAmount) * 100), "RWF")}` : ""}.` };
 }
 
 /** Cancel an invoice issued by mistake. Only possible before any payment is recorded on it. */

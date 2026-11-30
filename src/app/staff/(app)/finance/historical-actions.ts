@@ -3,6 +3,7 @@
 // instalment gets its invoice (marked as paid before the platform) and a receipt with the original date. Nothing is
 // invoiced twice: each instalment has at most one invoice, and references can't repeat.
 import { revalidatePath } from "next/cache";
+import { rateMoment } from "@/lib/fx";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -56,7 +57,9 @@ export async function decideHistoricalPayment(_: St, fd: FormData): Promise<St> 
         await tx.update(s.applications).set({ feePlan: p2 }).where(eq(s.applications.id, app.id));
         invoiceId = inv.id;
       }
-      const res = await approvePaymentTx(tx, { invoiceId, cents: Math.round(Number(h.amount) * 100), method: h.method, reference: h.reference, paidAt: h.paidAt, note: `Paid before the platform; validated by ${user.name}`, actor: user, historical: true });
+      const res = await approvePaymentTx(tx, { invoiceId, cents: Math.round(Number(h.amount) * 100), method: h.method, reference: h.reference, paidAt: h.paidAt, note: `Paid before the platform; validated by ${user.name}`, actor: user, historical: true,
+        // The rate in effect on the day it was paid, not today's.
+        paid: { cents: Math.round(Number(h.amount) * 100), currency: h.currency }, rateAt: rateMoment(h.paidAt) });
       await tx.update(s.historicalPayments).set({ status: "VALIDATED", decisionNote: str(fd, "note", 500) || null, validatedById: user.id, validatedAt: new Date(), paymentId: res.payment.id }).where(eq(s.historicalPayments.id, h.id));
       await logActivity(tx, { actorId: user.id, action: "historical_payment.validated", entityType: "historical_payment", entityId: h.id, applicationId: app.id, summary: `${user.name} validated previous payment ${h.reference} (${money(h.amount, h.currency)}, paid ${h.paidAt.toLocaleDateString("en-GB")}) against instalment ${i + 1} of ${app.reference}; receipt ${res.payment.receiptNumber}`, changes: { status: ["PENDING", "VALIDATED"] } });
     });

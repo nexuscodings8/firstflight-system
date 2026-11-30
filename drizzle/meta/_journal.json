@@ -64,6 +64,13 @@
       "when": 1796023538744,
       "tag": "0008_accounting_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796029127219,
+      "tag": "0009_multi_currency",
+      "breakpoints": true
     }
   ]
 }

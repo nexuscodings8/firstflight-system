@@ -21,7 +21,9 @@ export async function reviewSubmission(_: VerState, fd: FormData): Promise<VerSt
     if (x.loanFunded) return { error: "Loan-funded payments are no longer approved here. Reject this one and ask the client to request a loan on an eligible third instalment." };
     try {
       const r = await db.transaction(async (tx) => {
-        const res = await approvePaymentTx(tx, { invoiceId: x.invoiceId, cents: Math.round(Number(x.amount) * 100), method: x.method, reference: x.reference, paidAt: x.paidAt, note: x.clientNote, actor: me });
+        const res = await approvePaymentTx(tx, { invoiceId: x.invoiceId, cents: Math.round(Number(x.amount) * 100), method: x.method, reference: x.reference, paidAt: x.paidAt, note: x.clientNote, actor: me,
+          // Rate-lock policy: the rates the client saw and confirmed when submitting are the ones applied.
+          paid: { cents: Math.round(Number(x.originalAmount ?? x.amount) * 100), currency: x.originalCurrency ?? x.invoice.currency, rateId: x.rateId, invoiceRateId: x.invoiceRateId } });
         await tx.update(s.paymentSubmissions).set({ status: "APPROVED", reviewedById: me.id, reviewedAt: new Date(), internalNote: internal, paymentId: res.payment.id }).where(eq(s.paymentSubmissions.id, x.id));
         return res;
       });

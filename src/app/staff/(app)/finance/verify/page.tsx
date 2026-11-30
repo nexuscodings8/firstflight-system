@@ -1,4 +1,5 @@
 import { SectionNotices } from "@/components/section-notices";
+import { amountText, rateText } from "@/lib/fx-calc";
 import Link from "next/link";
 import { asc, desc, eq, inArray } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -29,7 +30,8 @@ export default async function Verify({ searchParams }: { searchParams: Promise<{
       {rows.map((x) => (
         <article key={x.id} className="card p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div><p className="font-semibold">{money(x.amount, x.invoice.currency)} · {x.application.client.name} · <Link className="text-brand underline" href={`/staff/applications/${x.application.id}`}>{x.application.reference}</Link></p>
+            <div><p className="font-semibold">{x.originalCurrency && x.originalCurrency !== x.invoice.currency ? <>{amountText(Math.round(Number(x.originalAmount) * 100), x.originalCurrency)} <span className="font-normal muted">(counts as {money(x.amount, x.invoice.currency)})</span></> : money(x.amount, x.invoice.currency)} · {x.application.client.name} · <Link className="text-brand underline" href={`/staff/applications/${x.application.id}`}>{x.application.reference}</Link></p>
+              {x.exchangeRate && x.rwfAmount && <p className="text-sm font-semibold text-brand" data-testid="verify-fx">{(x.originalCurrency ?? x.invoice.currency) === "RWF" ? `${amountText(Math.round(Number(x.rwfAmount) * 100), "RWF")}` : `Locked rate ${rateText(x.originalCurrency ?? x.invoice.currency, x.exchangeRate)} = ${amountText(Math.round(Number(x.rwfAmount) * 100), "RWF")}`}{x.rateLockedAt ? ` · shown to the client ${x.rateLockedAt.toLocaleString("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "short" })}` : ""}</p>}
               <p className="text-sm muted">{x.invoice.number}: {x.invoice.description} · balance before this {money(fromCents(balanceOf(x.invoice).due), x.invoice.currency)}</p></div>
             {x.loanFunded && <span className="badge bg-gold/30 text-ink">Loan-funded</span>}
           </div>

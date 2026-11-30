@@ -22,7 +22,7 @@ async function main() {
     counters, email_log, refund_requests, amendment_requests, fee_rules, sessions, consultant_services, assignment_requests,
     assignment_history, account_tokens, settings, contract_templates, contracts, appointments, payment_submissions,
     messages, conversation_members, conversations, case_files, historical_payments, loan_requests, commission_allocations, commission_payments, commissions, journal_lines, journal_entries, expenses, reconciliations,
-    accounting_adjustments, employee_cards, users restart identity cascade`);
+    accounting_adjustments, employee_cards, exchange_rates, currencies, users restart identity cascade`);
   await db.execute(sql`alter sequence employee_number_seq restart with 1`);
 
   // ---------- people ----------
@@ -35,6 +35,10 @@ async function main() {
     { email: "content@firstflight.test", name: "Kevin Mugisha", role: "CONTENT_MANAGER", passwordHash: hash },
     { email: "client@firstflight.test", name: "Aline Uwase", role: "CLIENT", phone: "+250 788 000 101", passwordHash: hash },
   ]).returning();
+
+  // ---------- currencies and sample exchange rates (RWF is the accounting currency) ----------
+  await db.insert(s.currencies).values([{ code: "RWF", name: "Rwandan franc" }, { code: "USD", name: "US dollar" }, { code: "EUR", name: "Euro" }, { code: "GBP", name: "Pound sterling" }, { code: "CAD", name: "Canadian dollar" }]).onConflictDoNothing();
+  await db.insert(s.exchangeRates).values([["USD", "1450"], ["EUR", "1550"], ["GBP", "1800"], ["CAD", "1050"]].map(([currency, rate]) => ({ currency, rate, effectiveFrom: new Date("2020-01-01T00:00:00+02:00"), note: "Sample rate", createdById: finance.id })));
 
   // ---------- places ----------
   const cont = Object.fromEntries((await db.insert(s.continents).values([

@@ -5,6 +5,8 @@
 // Each step checks the role and re-checks the current state under a row lock.
 import { revalidatePath } from "next/cache";
 import { postRefundPayout } from "@/lib/accounting/post";
+import { rateAt, rateMoment } from "@/lib/fx";
+import { amountText, rateText, toRwf } from "@/lib/fx-calc";
 import { and, eq, ne } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -245,9 +247,13 @@ export async function recordRefundPayout(_: DecState, fd: FormData): Promise<Dec
     const parts = [...(row.paymentSchedule ?? [])];
     if (!Number.isInteger(part) || !parts[part]) return { error: "Choose the scheduled payment." };
     if (parts[part].paidAt) return { error: "That payment is already recorded." };
-    parts[part] = { ...parts[part], paidAt, reference, method, recordedById: user.id };
-    const done = parts.every((p) => p.paidAt);
     const c = row.currency ?? "USD";
+    // The payout's RWF value is fixed now, at the rate in effect on the day it was paid.
+    const fx = await rateAt(tx, c, rateMoment(new Date(`${paidAt}T12:00:00+02:00`)));
+    if (!fx) return { error: `There's no ${c} exchange rate in effect for ${paidAt}. Set it under Accounting → Exchange rates first.` };
+    const rwf = toRwf(Math.round(Number(parts[part].amount) * 100), fx.rate);
+    parts[part] = { ...parts[part], paidAt, reference, method, recordedById: user.id, rate: fx.rate, rwf: (rwf / 100).toFixed(2) };
+    const done = parts.every((p) => p.paidAt);
     const receipt = done ? await nextRef(tx, "RR") : null;
     await tx.update(s.refundRequests).set({
       paymentSchedule: parts, processedById: user.id, payoutMethod: method,
@@ -255,7 +261,7 @@ export async function recordRefundPayout(_: DecState, fd: FormData): Promise<Dec
     }).where(eq(s.refundRequests.id, r.id));
     await postRefundPayout(tx, r.id, part); // into the books: refunds up, the paying account down
     await logActivity(tx, { actorId: user.id, action: done ? "refund.paid" : "refund.part_paid", entityType: "refund", entityId: r.id, applicationId: r.applicationId,
-      summary: `${user.name} recorded refund payment ${part + 1} of ${parts.length} for ${r.reference}: ${money(parts[part].amount, c)} on ${paidAt} (${reference})${done ? `; refund completed, confirmation ${receipt}` : ""}` });
+      summary: `${user.name} recorded refund payment ${part + 1} of ${parts.length} for ${r.reference}: ${money(parts[part].amount, c)} on ${paidAt} (${reference})${c !== "RWF" ? `, ${amountText(rwf, "RWF")} at ${rateText(c, fx.rate)}` : ""}${done ? `; refund completed, confirmation ${receipt}` : ""}` });
     await notify(tx, tellClient(r, done ? "Refund completed" : "Refund payment made", done ? `${r.reference}: ${money(row.finalAmount, c)} refunded. Your refund confirmation ${receipt} is ready to download.` : `${r.reference}: ${money(parts[part].amount, c)} paid on ${paidAt} (reference ${reference}).`));
     if (done) { const k = tellConsultant(r, "Refund completed", `${r.reference} on ${r.application.reference} has been paid.`); if (k) await notify(tx, k); }
     return { ok: done ? `${r.reference} completed. Refund confirmation ${receipt} issued.` : `Payment ${part + 1} recorded.`, done, receipt, amount: parts[part].amount, c };

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { amountText, rateText } from "@/lib/fx-calc";
 import { journal, periodOf } from "@/lib/accounting/reports";
 import { fmtAmount } from "@/lib/accounting/doc";
 import { SOURCE_LABEL } from "@/lib/accounting/post";
@@ -36,6 +37,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
             <div>
               <p className="font-semibold"><span className="font-mono">{e.number}</span> · {date(e.entryDate)} · {SOURCE_LABEL[e.sourceType] ?? e.sourceType}{e.reversedById && <span className="badge ml-2 bg-slate-100 text-slate-600">Reversed</span>}{e.reversesId && <span className="badge ml-2 bg-purple-50 text-purple-800">Reversal</span>}</p>
               <p className="text-sm">{e.description}</p>
+              {e.originalCurrency && e.exchangeRate && <p className="text-xs font-semibold text-brand" data-testid="journal-fx">Original {amountText(c(e.originalAmount ?? "0"), e.originalCurrency)} at {rateText(e.originalCurrency, e.exchangeRate)} = {amountText(e.lines.reduce((x, l) => x + c(l.debit), 0), e.currency)}</p>}
               <p className="text-xs muted">{e.process}{e.recordedBy ? ` · ${e.recordedBy.name} ${e.recordedBy.employeeNumber ?? ""}` : ""}{e.client ? ` · client ${e.client.name}` : ""}{e.application ? ` · ${e.application.reference}` : ""}{e.sourceRef ? ` · ${e.sourceRef}` : ""}</p>
             </div>
           </div>

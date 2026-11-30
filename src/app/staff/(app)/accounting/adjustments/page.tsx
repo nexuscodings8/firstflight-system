@@ -53,7 +53,7 @@ export default async function AdjustmentsPage() {
         <ActionForm action={proposeAdjustment} submit="Propose adjustment" className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div><label className="label" htmlFor="ad-k">Type</label><select id="ad-k" name="kind" className="input"><option value="CORRECTION">Correction of an error</option><option value="RECONCILIATION">Reconciliation difference</option><option value="OTHER">Other adjustment</option></select></div>
           <div><label className="label" htmlFor="ad-d">Date</label><input id="ad-d" name="entryDate" type="date" defaultValue={kigaliToday()} className="input" required /></div>
-          <div><label className="label" htmlFor="ad-c">Currency</label><select id="ad-c" name="currency" className="input" defaultValue="RWF">{["RWF", "USD", "EUR", "GBP", "CAD"].map((c) => <option key={c}>{c}</option>)}</select></div>
+          <div><label className="label" htmlFor="ad-c">Currency</label><select id="ad-c" name="currency" className="input" defaultValue="RWF"><option>RWF</option></select></div>
           <div><label className="label" htmlFor="ad-rel">Corrects journal entry (optional)</label><input id="ad-rel" name="related" className="input" placeholder="JE-2026-0001" /></div>
           <div className="sm:col-span-2"><label className="label" htmlFor="ad-desc">Description</label><input id="ad-desc" name="description" className="input" required maxLength={300} /></div>
           <div className="sm:col-span-2"><label className="label" htmlFor="ad-r">Reason</label><input id="ad-r" name="reason" className="input" required maxLength={500} /></div>
@@ -74,7 +74,7 @@ export default async function AdjustmentsPage() {
         <ActionForm action={recordReconciliation} submit="Record reconciliation" className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div><label className="label" htmlFor="rc-a">Account</label><select id="rc-a" name="accountId" className="input" required>{accs.filter((a) => a.cash).map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}</select></div>
           <div><label className="label" htmlFor="rc-d">Statement date</label><input id="rc-d" name="asOf" type="date" defaultValue={kigaliToday()} className="input" required /></div>
-          <div><label className="label" htmlFor="rc-c">Currency</label><select id="rc-c" name="currency" className="input" defaultValue="RWF">{["RWF", "USD", "EUR", "GBP", "CAD"].map((c) => <option key={c}>{c}</option>)}</select></div>
+          <div><label className="label" htmlFor="rc-c">Currency</label><select id="rc-c" name="currency" className="input" defaultValue="RWF"><option>RWF</option></select></div>
           <div><label className="label" htmlFor="rc-b">Balance on the statement</label><input id="rc-b" name="statementBalance" inputMode="decimal" className="input" required /></div>
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="propose" className="size-4 accent-brand" /> Propose an adjustment for any difference, against:</label>
           <div className="sm:col-span-2"><label className="sr-only" htmlFor="rc-ca">Account for the difference</label><select id="rc-ca" name="counterAccountId" className="input" defaultValue={accs.find((a) => a.code === "5600")?.id}>{opts}</select></div>
