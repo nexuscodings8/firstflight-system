@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { VISA_STAGE_LABEL, type VisaStage } from "@/lib/visa-flow";
 import { STAGE_LABEL, SERVICE_LABEL, date, label } from "@/lib/format";
 
 type Pass = {
-  id: string; reference: string; service: "WORK" | "STUDY" | "VISA"; stage: string; status: string; createdAt: Date;
+  id: string; reference: string; service: "WORK" | "STUDY" | "VISA"; stage: string; visaStage?: string | null; status: string; createdAt: Date;
   selection: unknown; client: { name: string }; consultant?: { name: string } | null;
 };
 
@@ -24,7 +25,7 @@ export function BoardingPass({ app, href, stub, headingLevel = "p" }: { app: Pas
         <p className="text-sm muted">{sel.title}</p>
       </div>
       <div className="flex flex-col items-start gap-1.5 bg-brand/[.05] p-5 text-sm">
-        <span className="badge bg-brand/10 text-brand">{app.status === "ACTIVE" ? STAGE_LABEL[app.stage] : label(app.status)}</span>
+        <span className="badge bg-brand/10 text-brand">{app.status === "ACTIVE" ? (app.visaStage ? VISA_STAGE_LABEL[app.visaStage as VisaStage] : STAGE_LABEL[app.stage]) : label(app.status)}</span>
         {stub}
         <span className="muted">Opened {date(app.createdAt)}{app.consultant !== undefined ? ` · Consultant: ${app.consultant?.name ?? "being assigned"}` : ""}</span>
       </div>

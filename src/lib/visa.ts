@@ -12,15 +12,17 @@ import { GENERAL_STAGE, VISA_STAGE_LABEL, documentsValid, pickForm, visaIdx, vis
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Opens the visa case of a new visa application: the category's requirements as they are today. */
-export async function startVisaCase(tx: Tx, appId: string, guidanceId: string) {
-  const g = await tx.query.visaGuidance.findFirst({ where: eq(s.visaGuidance.id, guidanceId), with: { category: true } });
-  if (!g) return;
-  const [c] = await tx.select({ name: s.countries.name }).from(s.countries).where(eq(s.countries.isoCode, g.destinationIso));
+export async function startVisaCase(tx: Tx, appId: string, o: { guidanceId: string | null; categoryId: string | null; dest: string }) {
+  const g = o.guidanceId ? await tx.query.visaGuidance.findFirst({ where: eq(s.visaGuidance.id, o.guidanceId), with: { category: true } }) : null;
+  const cat = g?.category ?? (o.categoryId ? await tx.query.visaCategories.findFirst({ where: eq(s.visaCategories.id, o.categoryId) }) : null);
+  if (!cat) return;
+  const dest = g?.destinationIso ?? o.dest;
+  const [c] = await tx.select({ name: s.countries.name }).from(s.countries).where(eq(s.countries.isoCode, dest));
   await tx.insert(s.visaCases).values({
-    applicationId: appId, categoryId: g.categoryId, categoryName: g.category.name, destinationIso: g.destinationIso, destinationName: c?.name ?? countryName(g.destinationIso) ?? g.destinationIso,
-    appointmentRequirement: g.category.appointmentRequirement, biometricsRequirement: g.category.biometricsRequirement, processingNotes: g.category.processingNotes, outcomes: g.category.outcomes,
-    appointmentStatus: g.category.appointmentRequirement === "NOT_REQUIRED" ? "NOT_REQUIRED" : "PENDING",
-    biometricsStatus: g.category.biometricsRequirement === "NOT_REQUIRED" ? "NOT_REQUIRED" : "PENDING",
+    applicationId: appId, categoryId: cat.id, categoryName: cat.name, destinationIso: dest, destinationName: c?.name ?? countryName(dest) ?? dest,
+    appointmentRequirement: cat.appointmentRequirement, biometricsRequirement: cat.biometricsRequirement, processingNotes: cat.processingNotes, outcomes: cat.outcomes,
+    appointmentStatus: cat.appointmentRequirement === "NOT_REQUIRED" ? "NOT_REQUIRED" : "PENDING",
+    biometricsStatus: cat.biometricsRequirement === "NOT_REQUIRED" ? "NOT_REQUIRED" : "PENDING",
   }).onConflictDoNothing();
 }
 

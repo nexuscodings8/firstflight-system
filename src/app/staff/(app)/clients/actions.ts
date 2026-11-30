@@ -83,7 +83,7 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
   let sel = null;
   if (d.listing) {
     const [kind, id] = d.listing.split(":");
-    sel = await resolveSelection(kind === "visa" ? { visa: id, nat: d.nat ?? "RW", res: d.res ?? "RW", dest: (await db.query.visaGuidance.findFirst({ where: eq(s.visaGuidance.id, id), columns: { destinationIso: true } }))?.destinationIso } : { [kind]: id });
+    sel = await resolveSelection(kind === "visa" ? { visa: id, nat: d.nat, res: d.res } : { [kind]: id });
     if (!sel) return { error: "That listing is no longer published." };
     if (!hasService(me, sel.service)) return { error: `You're not authorised for ${SERVICE_LABEL[sel.service]}.` };
   }
@@ -164,7 +164,7 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
         await logActivity(tx, { actorId: me.id, action: "application.served_by", entityType: "application", entityId: a.id, applicationId: a.id, summary: `${a.reference}: consultant who served the client recorded as ${servedBy.name} (entered by ${me.name})`, changes: { servedById: [null, servedBy.id] } });
       }
       if (!h) return;
-      await tx.update(s.applications).set({ stage: h.stage, status: h.stage === "COMPLETED" ? "COMPLETED" : "ACTIVE", completedAt: h.stage === "COMPLETED" ? h.reached ?? new Date() : null, origin: "EXISTING", originalStartDate: h.started, importedStageReachedAt: h.reached, importNote: d.note ?? null }).where(eq(s.applications.id, a.id));
+      await tx.update(s.applications).set({ visaStage: null, stage: h.stage, status: h.stage === "COMPLETED" ? "COMPLETED" : "ACTIVE", completedAt: h.stage === "COMPLETED" ? h.reached ?? new Date() : null, origin: "EXISTING", originalStartDate: h.started, importedStageReachedAt: h.reached, importNote: d.note ?? null }).where(eq(s.applications.id, a.id));
       for (const f of h.files) await tx.insert(s.caseFiles).values({ applicationId: a.id, kind: f.kind, title: f.title, issuedOn: f.issuedOn, historical: true, storageKey: f.file.key, fileName: f.file.name, mimeType: f.file.mime, uploadedById: me.id });
       if (h.contract) await tx.insert(s.contracts).values({ applicationId: a.id, kind: "CONTRACT", method: "UPLOADED", title: "Service contract (signed before the platform)", signedAt: h.contract.signedAt, storageKey: h.contract.file.key, fileName: h.contract.file.name, mimeType: h.contract.file.mime, uploadedById: me.id });
       for (const pm of h.payments) {

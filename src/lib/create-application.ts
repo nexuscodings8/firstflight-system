@@ -35,7 +35,7 @@ export async function createApplication(opts: {
   /** Extra work in the same transaction, e.g. recording an existing client's history. Throw to cancel everything. */ afterCreate?: (tx: Tx, app: typeof s.applications.$inferSelect) => Promise<void>;
 }) {
   const { client, sel, actor } = opts;
-  const scope = await scopeOf({ service: sel.service, jobId: sel.jobId ?? null, programId: sel.programId ?? null, visaGuidanceId: sel.visaGuidanceId ?? null });
+  const scope = await scopeOf({ service: sel.service, jobId: sel.jobId ?? null, programId: sel.programId ?? null, visaGuidanceId: sel.visaGuidanceId ?? null, visa: sel.visaCategoryId && sel.visa ? { categoryId: sel.visaCategoryId, dest: sel.visa.dest } : null });
   const rule = matchingRules(await allRules(), scope)[0];
   const reapply = await db.query.refundRequests.findFirst({
     where: and(eq(s.refundRequests.clientId, client.id), eq(s.refundRequests.kind, "REAPPLICATION"), eq(s.refundRequests.reapplyMode, "NEW"), inArray(s.refundRequests.state, ["APPROVED", "COMPLETED"])),
@@ -55,10 +55,10 @@ export async function createApplication(opts: {
     const [a] = await tx.insert(s.applications).values({
       reference, service: sel.service, clientId: client.id, jobId: sel.jobId, programId: sel.programId, visaGuidanceId: sel.visaGuidanceId, previousApplicationId: previous,
       // Every visa application follows the dedicated visa workflow (six stages).
-      visaStage: sel.service === "VISA" && sel.visaGuidanceId ? "REQUEST" : null,
+      visaStage: sel.service === "VISA" && (sel.visaGuidanceId || sel.visaCategoryId) ? "REQUEST" : null,
       selection: { title: sel.title, details: sel.details, visa: sel.visa ?? null, submittedAt: new Date().toISOString() }, clientNote: opts.note,
     }).returning();
-    if (a.visaStage && sel.visaGuidanceId) await startVisaCase(tx, a.id, sel.visaGuidanceId);
+    if (a.visaStage && sel.visa) await startVisaCase(tx, a.id, { guidanceId: sel.visaGuidanceId ?? null, categoryId: sel.visaCategoryId ?? null, dest: sel.visa.dest });
     if (sel.checklist.length) await tx.insert(s.checklistItems).values(sel.checklist.map((c, i) => ({ applicationId: a.id, label: c.label, mandatory: c.mandatory, sortOrder: i })));
     const plan = rule ? await draftPlan(tx, { id: a.id, service: a.service, visa: !!a.visaStage }, rule, "Agreed at application") : null;
     await logActivity(tx, { actorId: actor.id, action: "application.submitted", entityType: "application", entityId: a.id, applicationId: a.id,

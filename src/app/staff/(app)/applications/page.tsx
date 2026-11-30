@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VISA_STAGE_LABEL, type VisaStage } from "@/lib/visa-flow";
 import { and, desc, eq, ilike, inArray, isNull, notInArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -59,7 +60,7 @@ export default async function StaffApplications({ searchParams }: { searchParams
                     <div className="mt-1 flex flex-wrap gap-1">{toCheck > 0 && user.role !== "FINANCE" && <span className="badge bg-blue-50 text-brand">{toCheck} to check</span>}{changes > 0 && <span className="badge bg-amber-50 text-amber-800">Change requested</span>}</div></td>
                   <td className="px-3 pt-3">{a.client.name}</td>
                   <td className="px-3 pt-3">{SERVICE_LABEL[a.service]}</td>
-                  <td className="px-3 pt-3"><span className="badge bg-brand/10 text-brand">{a.status === "ACTIVE" ? STAGE_LABEL[a.stage] : label(a.status)}</span></td>
+                  <td className="px-3 pt-3"><span className="badge bg-brand/10 text-brand">{a.status === "ACTIVE" ? (a.visaStage ? `Visa: ${VISA_STAGE_LABEL[a.visaStage as VisaStage]}` : STAGE_LABEL[a.stage]) : label(a.status)}</span></td>
                   <td className="px-3 pt-3"><span className={`badge ${cc}`}>{ct}</span></td>
                   {finance && <td className="px-3 pt-3 text-right font-semibold">{[...due].filter(([, c]) => c > 0).map(([c, v]) => money(fromCents(v), c)).join(" + ") || "—"}</td>}
                   <td className="px-3 pt-2">{user.role === "ADMIN" && a.status === "ACTIVE" && !a.consultantId ? (

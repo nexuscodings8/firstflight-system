@@ -131,12 +131,12 @@ test.describe.serial("launch paths", () => {
 
   test("visa checker → personalised checklist with source and last-checked date", async ({ page }) => {
     await page.goto("/visa");
-    await page.getByLabel("1. Passport nationality").selectOption("RW");
-    await page.getByLabel("2. Country of residence").selectOption("RW");
-    await page.getByLabel("3. Destination country").selectOption("GB");
-    await page.getByLabel("4. Destination city").fill("London");
-    await page.getByText("Tourist", { exact: true }).click();
-    await page.getByRole("button", { name: "Show my checklist" }).click();
+    await page.getByLabel("4. Passport nationality (optional)").selectOption("RW");
+    await page.getByLabel("5. Country of residence (optional)").selectOption("RW");
+    await page.getByLabel("2. Destination country").selectOption("GB");
+    await page.getByLabel("3. Destination city (optional)").fill("London");
+    await page.getByRole("radiogroup").getByText("Tourist", { exact: true }).click();
+    await page.getByRole("button", { name: "Show the requirements" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("UK Standard Visitor visa (tourism)");
     await expect(page.getByText("Bank statements for the last 6 months")).toBeVisible();
     await expect(page.getByText("Invitation letter from your London host")).toBeVisible();
@@ -144,18 +144,21 @@ test.describe.serial("launch paths", () => {
     await expect(page.getByText("Last checked:")).toBeVisible();
   });
 
-  test("visa guidance that needs review → consultation request with the selections carried over", async ({ page }) => {
+  test("visa guidance that needs review → still an application; a question is a separate, optional enquiry", async ({ page }) => {
     await page.goto("/visa/result?nat=RW&res=RW&dest=QA&purpose=transit");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("need a consultant's confirmation");
-    await page.getByRole("link", { name: "Request a visa consultation" }).click();
+    await expect(page.getByTestId("requirements-to-confirm")).toContainText("being reviewed");
+    await expect(page.getByTestId("visa-apply").getByRole("link", { name: "Apply for This Visa" })).toHaveAttribute("href", /\/apply\/start\?visa=.*dest=QA.*purpose=transit/);
+    await page.getByRole("link", { name: "Just have a question? Ask a consultant" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Request a visa consultation");
     await expect(page.locator("main dl")).toContainText("Qatar");
     await expect(page.locator("main dl")).toContainText("Rwanda");
   });
 
-  test("no published guidance → consultation", async ({ page }) => {
+  test("no published guidance → the visitor can still apply; the consultant confirms the documents", async ({ page }) => {
     await page.goto("/visa/result?nat=RW&res=RW&dest=JP&purpose=business");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("confirm these requirements");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Business visa for Japan");
+    await expect(page.getByTestId("requirements-to-confirm")).toContainText("don't have published requirements");
+    await expect(page.getByRole("link", { name: "Apply for This Visa" })).toHaveAttribute("href", /visa=none/);
   });
 
   test("expired promotions never appear; live ones do", async ({ page }) => {
