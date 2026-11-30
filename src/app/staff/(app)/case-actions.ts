@@ -16,6 +16,7 @@ import { canWorkOnCase } from "@/lib/permissions";
 import { logActivity, notify } from "@/lib/activity";
 import { emailUser } from "@/lib/email";
 import { STAGES, STAGE_LABEL, label } from "@/lib/format";
+import { issueVisaFormIfReady } from "@/lib/visa";
 
 export type CaseState = { ok?: string; error?: string } | undefined;
 
@@ -44,15 +45,18 @@ export async function reviewDocument(_: CaseState, fd: FormData): Promise<CaseSt
   if (!item) return { error: "That checklist item no longer exists." };
   if (!item.documents.length) return { error: "Nothing has been uploaded for this item yet." };
   const state = decision === "verify" ? "VERIFIED" : "REJECTED";
+  let issued = "";
   await db.transaction(async (tx) => {
     await tx.update(s.checklistItems).set({ state, note: decision === "reject" ? reason : null, reviewedById: user.id, reviewedAt: new Date() }).where(eq(s.checklistItems.id, item.id));
     await logActivity(tx, { actorId: user.id, action: decision === "verify" ? "document.verified" : "document.rejected", entityType: "checklist_item", entityId: item.id, applicationId: app.id,
       summary: `${user.name} ${decision === "verify" ? "verified" : "rejected"} "${item.label}" on ${app.reference}`, changes: { state: [item.state, state], reason: decision === "reject" ? reason : undefined } });
-    await notify(tx, { userId: app.clientId, title: decision === "verify" ? "Document verified" : "Document needs re-uploading", body: decision === "verify" ? `${item.label} (${app.reference}) was accepted.` : `${item.label} (${app.reference}): ${reason}`, link: clientLink(app.id) });
+    await notify(tx, { userId: app.clientId, title: decision === "verify" ? (app.visaStage ? "Document valid" : "Document verified") : (app.visaStage ? "Document invalid: please correct it" : "Document needs re-uploading"), body: decision === "verify" ? `${item.label} (${app.reference}) was accepted.` : `${item.label} (${app.reference}): ${reason}`, link: clientLink(app.id), section: app.visaStage ? "visa" : undefined, applicationId: app.id });
+    // Visa workflow: when the last required document is confirmed valid, the visa form goes out by itself.
+    if (decision === "verify") issued = await issueVisaFormIfReady(tx, app.id, null);
   });
   if (decision === "reject") await emailUser(app.clientId, `Please re-upload: ${item.label}`, `Your consultant checked "${item.label}" for application ${app.reference} and needs a new copy.\n\nReason: ${reason}`, clientLink(app.id));
   refresh(app.id);
-  return { ok: decision === "verify" ? `${item.label} verified.` : `${item.label} rejected; the client has been told why.` };
+  return { ok: decision === "verify" ? `${item.label} verified.${issued === "ISSUED" ? " All required documents are valid: the visa form was sent to the client." : issued === "NO_FORM" ? " All required documents are valid, but no visa form is set up for this category and destination yet; Admin has been told." : ""}` : `${item.label} rejected; the client has been told why.` };
 }
 
 /** Ask the client for a document that isn't on the checklist yet. */
@@ -88,6 +92,9 @@ export async function updateProgress(_: CaseState, fd: FormData): Promise<CaseSt
   if (app.closedReason === "REFUND_ACCEPTED") return { error: "A refund was accepted on this application, so the rest of its process is permanently closed." };
   const finalStage = status === "COMPLETED" ? "COMPLETED" : stage;
   if (finalStage === app.stage && status === app.status) return { error: "Nothing changed." };
+  // Visa workflow: stages move through the visa steps (documents, form, payment, appointment, embassy, decision).
+  // Here a consultant may only close the application (not eligible, withdrawn) with a message.
+  if (app.visaStage && (stage !== app.stage || status === "COMPLETED" || status === "UNSUCCESSFUL" || app.status !== "ACTIVE")) return { error: "This visa application follows the visa workflow: use the Visa processing panel to move it on. Here you can only close it as not eligible or withdrawn." };
   if (status !== "ACTIVE" && status !== "COMPLETED" && message.length < 5) return { error: "Explain the decision to the client in the message box." };
   const what = status === "ACTIVE" ? `moved to ${STAGE_LABEL[finalStage]}` : `marked ${label(status).toLowerCase()}`;
   const blocked = await db.transaction(async (tx) => {

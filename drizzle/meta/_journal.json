@@ -71,6 +71,13 @@
       "when": 1796029127219,
       "tag": "0009_multi_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796036206384,
+      "tag": "0010_visa_workflow_consultant_payments",
+      "breakpoints": true
     }
   ]
 }

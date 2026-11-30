@@ -5,6 +5,7 @@ import { addDays, splitAmount, type Condition, type FeePlan, type Installment } 
 import { fromCents } from "./finance";
 import { nextRef } from "./refs";
 import { conditionMet, conditionOf, conditionText } from "./schedule";
+import { visaConditionMet } from "./visa-flow";
 import { logActivity, notify } from "./activity";
 import { money } from "./format";
 
@@ -19,12 +20,12 @@ const defaultCondition = (i: number, n: number, service: string): Condition =>
  * Locks the agreed price when the client applies: a draft schedule copied from the fee rule, with no invoices.
  * Finance or Admin confirm (and may adjust) the schedule at initial invoicing; only then is anything billed.
  */
-export async function draftPlan(tx: Tx, app: { id: string; service: string }, rule: Rule, by: string, now = new Date()): Promise<FeePlan> {
+export async function draftPlan(tx: Tx, app: { id: string; service: string; visa?: boolean }, rule: Rule, by: string, now = new Date()): Promise<FeePlan> {
   const inst = rule.installments as Installment[];
   const parts = splitAmount(Math.round(Number(rule.amount) * 100), inst.map((i) => i.percent));
   const plan: FeePlan = {
     ruleId: rule.id, ruleName: rule.name, amount: rule.amount, currency: rule.currency, appliedAt: now.toISOString(), appliedBy: by, confirmedAt: null, confirmedBy: null,
-    installments: inst.map((x, i) => ({ label: x.label, amount: fromCents(parts[i]), dueDays: x.dueDays, condition: x.condition ?? defaultCondition(i, inst.length, app.service), loanEligible: false, historical: false, dueDate: null, invoiceId: null, invoiceNumber: null })),
+    installments: inst.map((x, i) => ({ label: x.label, amount: fromCents(parts[i]), dueDays: x.dueDays, condition: app.visa ? (i === 0 ? "INITIAL" : "VSTAGE:APPOINTMENT") : x.condition ?? defaultCondition(i, inst.length, app.service), loanEligible: false, historical: false, dueDate: null, invoiceId: null, invoiceNumber: null })),
   };
   await tx.update(s.applications).set({ feePlan: plan }).where(eq(s.applications.id, app.id));
   return plan;
@@ -53,7 +54,9 @@ export async function activateDue(tx: Tx, appId: string, actorId: string | null)
   const made: { number: string; label: string; amount: string; dueDate: Date }[] = [];
   const n = plan.installments.length;
   for (const [i, r] of plan.installments.entries()) {
-    if (r.invoiceId || r.historical || !conditionMet(conditionOf(r), ctx)) continue;
+    // Visa workflow: an instalment is payable once its visa stage is reached (the first: as soon as Finance sets the terms).
+    const payable = app.visaStage ? visaConditionMet(r.condition, app.visaStage) : conditionMet(conditionOf(r), ctx);
+    if (r.invoiceId || r.historical || !payable) continue;
     const number = await nextRef(tx, "INV");
     const due = addDays(now, r.dueDays ?? 7);
     const [inv] = await tx.insert(s.invoices).values({ number, applicationId: appId, description: n > 1 ? `Instalment ${i + 1} of ${n}: ${r.label}` : r.label, amount: r.amount, currency: plan.currency, dueDate: due, status: "ISSUED", createdById: actorId ?? plan.confirmedById ?? app.clientId }).returning({ id: s.invoices.id });

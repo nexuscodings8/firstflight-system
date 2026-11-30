@@ -34,14 +34,15 @@ export async function loadViewable(user: CurrentUser, kind: string, id: string):
   }
   if (kind === "submission" || kind === "loanproof") {
     const x = await db.query.paymentSubmissions.findFirst({ where: eq(s.paymentSubmissions.id, id), with: { application: appCols, invoice: { columns: { number: true, currency: true } } } });
-    if (!x || !(user.role === "FINANCE" || user.role === "ADMIN" || (user.role === "CLIENT" && x.application.clientId === user.id))) return null;
+    if (!x || !(user.role === "FINANCE" || user.role === "ADMIN" || (user.role === "CLIENT" && x.application.clientId === user.id) || (user.role === "CONSULTANT" && (x.submittedById === user.id || x.application.consultantId === user.id)))) return null;
     const loan = kind === "loanproof";
+    const cur = x.originalCurrency ?? x.invoice?.currency ?? "";
     const key = loan ? x.loanDocKey : x.proofKey, fname = loan ? x.loanDocName : x.proofName;
     if (!key || !fname) return null;
     const q = loan ? "doc=loan&" : "";
-    return { title: `${loan ? `Loan document (${x.loanProvider})` : "Proof of payment"} for ${x.invoice.number}`, fileName: fname, mime: loan ? mimeOf(fname) : x.proofMime ?? mimeOf(fname), src: `/api/files/submission/${x.id}?${q}inline=1`, download: `/api/files/submission/${x.id}${loan ? "?doc=loan" : ""}`,
-      back: user.role === "CLIENT" ? appBack(x.application.id, x.application.reference) : { href: "/staff/finance/verify", label: "Back to payments to verify" },
-      meta: [["Application", x.application.reference], ["Amount", money(x.amount, x.invoice.currency) ?? "-"], ["Method", PAYMENT_METHOD_LABEL[x.method]], ["Reference", x.reference], ["Status", x.status.charAt(0) + x.status.slice(1).toLowerCase()]] };
+    return { title: `${loan ? `Loan document (${x.loanProvider})` : "Proof of payment"} for ${x.invoice?.number ?? x.submissionRef ?? x.application.reference}`, fileName: fname, mime: loan ? mimeOf(fname) : x.proofMime ?? mimeOf(fname), src: `/api/files/submission/${x.id}?${q}inline=1`, download: `/api/files/submission/${x.id}${loan ? "?doc=loan" : ""}`,
+      back: user.role === "CLIENT" ? appBack(x.application.id, x.application.reference) : x.source === "CONSULTANT" ? { href: user.role === "CONSULTANT" ? "/staff/record-payment" : "/staff/payment-approvals", label: user.role === "CONSULTANT" ? "Back to recorded payments" : "Back to pending payment approvals" } : { href: "/staff/finance/verify", label: "Back to payments to verify" },
+      meta: [["Application", x.application.reference], ["Amount", money(x.originalAmount ?? x.amount, cur) ?? "-"], ["Method", PAYMENT_METHOD_LABEL[x.method]], ["Reference", x.reference], ["Status", x.status.charAt(0) + x.status.slice(1).toLowerCase()]] };
   }
   if (kind === "contract") {
     const c = await db.query.contracts.findFirst({ where: eq(s.contracts.id, id), with: { application: appCols } });

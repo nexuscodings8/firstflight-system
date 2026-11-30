@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { planConfirmed, type FeePlan } from "@/lib/fees";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { balanceOf, currentMonth, fromCents, nowMs } from "@/lib/finance";
@@ -15,10 +16,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   await requireUser(["FINANCE", "ADMIN"], "/staff/finance");
   const show = ((await searchParams).show ?? "open") as keyof typeof FILTERS;
   const statuses = FILTERS[show] ?? FILTERS.open;
-  const [invs, apps] = await Promise.all([
+  const [invs, apps, visaToBill] = await Promise.all([
     db.query.invoices.findMany({ where: inArray(s.invoices.status, [...statuses]), orderBy: [desc(s.invoices.createdAt)], limit: 300, with: { payments: true, application: { columns: { id: true, reference: true }, with: { client: { columns: { name: true } } } } } }),
     db.query.applications.findMany({ where: eq(s.applications.status, "ACTIVE"), orderBy: [asc(s.applications.reference)], columns: { id: true, reference: true }, with: { client: { columns: { name: true } } } }),
+    // Visa workflow, stage 3: the client submitted the visa form; Finance sets the invoice and payment terms.
+    db.query.applications.findMany({ where: and(eq(s.applications.status, "ACTIVE"), eq(s.applications.visaStage, "FORM_COMPLETED")), orderBy: [asc(s.applications.updatedAt)], columns: { id: true, reference: true, feePlan: true }, with: { client: { columns: { name: true } }, visaCase: { columns: { categoryName: true, destinationName: true } }, visaForm: { columns: { submittedAt: true } } } }),
   ]);
+  const toBill = visaToBill.filter((a) => !planConfirmed(a.feePlan as FeePlan | null));
   const outstanding = new Map<string, number>();
   for (const i of invs) if (i.status !== "VOID") outstanding.set(i.currency, (outstanding.get(i.currency) ?? 0) + balanceOf(i).due);
   const thisMonth = currentMonth();
@@ -29,6 +33,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <h1 className="text-[clamp(26px,3vw,36px)]">Finance</h1>
         <div className="flex flex-wrap gap-2"><Link href="/staff/finance/fees" className="btn-ghost btn-sm">Service fees</Link><Link href="/staff/refunds" className="btn-ghost btn-sm">Refunds</Link><Link href={`/staff/finance/report?month=${thisMonth}`} className="btn-primary btn-sm">Monthly payment report</Link></div>
       </div>
+      {toBill.length > 0 && (
+        <section className="card border-l-4 border-gold p-5" data-testid="visa-to-invoice">
+          <h2 className="text-xl">Completed visa forms: invoice to generate</h2>
+          <p className="mt-1 text-sm muted">Set the amount and whether it&apos;s paid in full or in instalments. The application moves to Appointment and biometrics once the required payment is approved.</p>
+          <ul className="mt-3 divide-y divide-line text-sm">{toBill.map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2"><span><Link className="font-semibold text-brand underline" href={`/staff/applications/${a.id}#schedule`}>{a.reference}</Link> · {a.client.name} · {a.visaCase?.categoryName}, {a.visaCase?.destinationName}</span><span className="muted">form submitted {date(a.visaForm?.submittedAt ?? null)}</span></li>)}</ul>
+        </section>)}
       {show === "open" && <div className="card p-5"><p className="text-sm muted">Outstanding on open invoices</p><p className="font-display text-2xl font-extrabold">{[...outstanding].filter(([, c]) => c > 0).map(([cur, c]) => money(fromCents(c), cur)).join(" + ") || "Nothing outstanding"}</p></div>}
       <section className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

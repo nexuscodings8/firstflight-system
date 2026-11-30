@@ -22,6 +22,8 @@ import { HistoricalPanel } from "@/components/historical-panel";
 import { CompletionBox } from "@/components/completion-box";
 import { ServedByBox } from "@/components/served-by-box";
 import { VisaPanel } from "@/components/visa-panel";
+import { VisaFlowPanel } from "@/components/visa-flow-panel";
+import { visaBlock } from "@/lib/visa";
 import { FinalPanel } from "@/components/final-panel";
 import { SectionNotices } from "@/components/section-notices";
 import type { Section } from "@/lib/notice-sections";
@@ -71,12 +73,13 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
       >
         <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
           <InvoicesPanel app={app} mode={finance ? "finance" : "summary"} rules={rules} rates={await rateOptions()} notices={n(["payments"])} />
-          {work && <section className="card p-6"><h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} />}</section>}
+          {work && <section className="card p-6">{user.role !== "FINANCE" && <p className="mb-4 rounded-xl bg-mist p-3 text-sm">Client paid you or the office directly? <Link className="font-semibold text-brand underline" href={`/staff/record-payment?app=${app.id}`} data-testid="record-payment-link">Record client payment</Link> for Finance to approve.</p>}<h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} visaFlow={!!app.visaStage} />}</section>}
         </div>
+        <VisaFlowPanel app={app} mode="staff" canWork={work} role={user.role} notices={n(["visa"])} blockedReason={app.visaStage === "FORM_COMPLETED" ? await visaBlock(db, app.id, "APPOINTMENT") : null} />
         <CompletionBox app={app} policy={await getRefundPolicy(app.service)} admin={user.role === "ADMIN"} />
         <HistoricalPanel app={app} finance={finance || user.role === "ADMIN"} />
         {user.role !== "FINANCE" && <FinalPanel app={app} mode="staff" canWork={work} notices={n(["final"])} />}
-        {user.role !== "FINANCE" && <VisaPanel app={app} mode="staff" canWork={work} notices={n(["visa"])} />}
+        {user.role !== "FINANCE" && !app.visaStage && <VisaPanel app={app} mode="staff" canWork={work} notices={n(["visa"])} />}
         <OfferPanel app={app} mode="staff" canWork={work} notices={n(["offer"])} />
         <div className="grid gap-6 lg:grid-cols-2">
           <ContractPanel app={app} mode="staff" canWork={work} role={user.role} seeMoney={finance || user.role === "ADMIN"} notices={n(["contracts"])} />

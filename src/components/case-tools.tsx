@@ -29,7 +29,16 @@ export function RequestDocumentForm({ applicationId }: { applicationId: string }
   );
 }
 
-export function ProgressForm({ applicationId, stage, status }: { applicationId: string; stage: string; status: string }) {
+export function ProgressForm({ applicationId, stage, status, visaFlow = false }: { applicationId: string; stage: string; status: string; visaFlow?: boolean }) {
+  // Visa workflow: stages move in the Visa processing panel; here the consultant can only close the application.
+  if (visaFlow) return status !== "ACTIVE" ? <p className="text-sm muted">This application is closed.</p> : (
+    <ActionForm action={updateProgress} submit="Close the application" resetOnSuccess={false} buttonClass="btn-ghost btn-sm justify-self-start">
+      <p className="text-sm muted">This visa application moves through the six visa stages in the Visa processing panel. Close it here only if the client is not eligible or withdraws.</p>
+      <input type="hidden" name="applicationId" value={applicationId} /><input type="hidden" name="stage" value={stage} />
+      <div><label className="label" htmlFor="pg-status">Close as</label><select id="pg-status" name="status" className="input" defaultValue="NOT_ELIGIBLE"><option value="NOT_ELIGIBLE">Not eligible</option><option value="WITHDRAWN">Withdrawn</option></select></div>
+      <div><label className="label" htmlFor="pg-msg">Message to the client</label><textarea id="pg-msg" name="message" rows={3} className="input" required maxLength={2000} /></div>
+    </ActionForm>
+  );
   return (
     <ActionForm action={updateProgress} submit="Save progress" resetOnSuccess={false}>
       <input type="hidden" name="applicationId" value={applicationId} />

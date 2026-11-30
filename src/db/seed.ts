@@ -22,7 +22,7 @@ async function main() {
     counters, email_log, refund_requests, amendment_requests, fee_rules, sessions, consultant_services, assignment_requests,
     assignment_history, account_tokens, settings, contract_templates, contracts, appointments, payment_submissions,
     messages, conversation_members, conversations, case_files, historical_payments, loan_requests, commission_allocations, commission_payments, commissions, journal_lines, journal_entries, expenses, reconciliations,
-    accounting_adjustments, employee_cards, exchange_rates, currencies, users restart identity cascade`);
+    accounting_adjustments, employee_cards, exchange_rates, currencies, visa_form_responses, visa_cases, visa_forms, users restart identity cascade`);
   await db.execute(sql`alter sequence employee_number_seq restart with 1`);
 
   // ---------- people ----------
@@ -137,7 +137,10 @@ async function main() {
 
   // ---------- visa processing ----------
   const vc = Object.fromEntries((await db.insert(s.visaCategories).values(
-    ["Tourist", "Family visit", "Business", "Conference", "Transit"].map((n, i) => ({ name: n, slug: slug(n), sortOrder: i })),
+    ["Tourist", "Family visit", "Business", "Conference", "Transit"].map((n, i) => ({ name: n, slug: slug(n), sortOrder: i,
+      // Each category's processing needs (Admin → Visa services); transit needs no appointment or biometrics.
+      appointmentRequirement: n === "Transit" ? "NOT_REQUIRED" : n === "Business" ? "OPTIONAL" : "REQUIRED", biometricsRequirement: n === "Transit" ? "NOT_REQUIRED" : "REQUIRED",
+      outcomes: [{ label: "Approved", result: "APPROVED" as const }, { label: "Rejected", result: "REJECTED" as const }, { label: "Withdrawn by the client", result: "WITHDRAWN" as const }, { label: "Additional documents requested", result: "OTHER" as const }] })),
   ).returning()).map((c) => [c.slug, c]));
   const base = ["Valid passport", "Recent passport photo", "Completed application form", "Bank statements for the last 6 months"];
   type G = { dest: string; cat: string; title: string; src: [string, string]; extra: string[]; opt?: string[]; city?: string; local?: string; nat?: string; review?: boolean; checked?: number; proc?: string };
@@ -174,6 +177,20 @@ async function main() {
     ];
     if (items.length) await db.insert(s.requirementItems).values(items);
   }
+
+  // Visa application forms: one for every tourist destination, and a UK-specific one that takes priority there.
+  const personal = [
+    { key: "full_name", label: "Full name as in passport", type: "text" as const, required: true },
+    { key: "passport_no", label: "Passport number", type: "text" as const, required: true },
+    { key: "passport_expiry", label: "Passport expiry date", type: "date" as const, required: true },
+    { key: "travel_date", label: "Intended travel date", type: "date" as const, required: true },
+    { key: "previous_refusal", label: "Have you ever been refused a visa?", type: "yesno" as const, required: true },
+  ];
+  await db.insert(s.visaForms).values([
+    { categoryId: vc.tourist.id, destinationIso: null, title: "Tourist visa application form", instructions: "Answer exactly as in your passport. Your consultant checks it before submission.", fields: [...personal, { key: "purpose", label: "What will you do during your visit?", type: "textarea" as const, required: true }], updatedById: admin.id },
+    { categoryId: vc.tourist.id, destinationIso: "GB", title: "UK visitor visa application form", instructions: "Answers are copied into the official UK online form by your consultant.", fields: [...personal, { key: "uk_address", label: "Address in the UK", type: "textarea" as const, required: true }, { key: "funding", label: "Who pays for the trip?", type: "select" as const, required: true, options: ["Myself", "Employer", "Family member", "Host"] }, { key: "signed_declaration", label: "Signed declaration (PDF or photo)", type: "file" as const, required: false }], updatedById: admin.id },
+    ...["family-visit", "business", "conference", "transit"].map((k) => ({ categoryId: vc[k].id, destinationIso: null, title: `${vc[k].name} visa application form`, instructions: null, fields: personal, updatedById: admin.id })),
+  ]);
 
   // ---------- website content ----------
   await db.insert(s.promotions).values([

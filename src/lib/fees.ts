@@ -10,7 +10,7 @@ export type RuleLike = Scope & { id: string; active: boolean };
  * so invoiceId stays null until then. Plans made before stage-based invoicing have every invoice already issued
  * and no condition (they count as "INITIAL").
  */
-export type Condition = "INITIAL" | "OFFER_LETTER" | "VISA" | `STAGE:${string}`;
+export type Condition = "INITIAL" | "OFFER_LETTER" | "VISA" | `STAGE:${string}` | `VSTAGE:${string}`;
 export type PlanRow = {
   label: string; amount: string; dueDate: string | null; invoiceId: string | null; invoiceNumber: string | null;
   condition?: Condition; dueDays?: number; loanEligible?: boolean; historical?: boolean; activatedAt?: string | null;

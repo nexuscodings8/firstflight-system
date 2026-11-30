@@ -11,6 +11,7 @@ import { nextStep } from "@/lib/next-step";
 import { RequestsPanel } from "@/components/requests-panel";
 import { AfterCompletion } from "@/components/after-completion";
 import { VisaPanel } from "@/components/visa-panel";
+import { VisaFlowPanel } from "@/components/visa-flow-panel";
 import { FinalPanel } from "@/components/final-panel";
 import { SectionNotices } from "@/components/section-notices";
 import type { Section } from "@/lib/notice-sections";
@@ -36,8 +37,9 @@ export default async function ClientApplication({ params, searchParams }: { para
       {sp.existing && <p role="status" className="mb-4 rounded-2xl bg-gold/15 p-4 font-medium">You already have an application in progress, so we opened it for you. You can have one active application at a time.</p>}
       <ApplicationView app={app} mode="client" canUpload={canUploadToApplication(user, app)} stub={paidStub(app)} nextStep={nextStep({ ...app, ...stepFacts(app) }, "client")}>
         <ConsultantCard app={app} notices={n(["assignment"])} />
+        <VisaFlowPanel app={app} mode="client" notices={app.visaStage ? n(["visa"]) : undefined} />
         <FinalPanel app={app} mode="client" notices={n(["final"])} />
-        <VisaPanel app={app} mode="client" notices={n(["visa"])} />
+        {!app.visaStage && <VisaPanel app={app} mode="client" notices={n(["visa"])} />}
         <OfferPanel app={app} mode="client" notices={n(["offer"])} />
         <AppointmentsPanel app={app} mode="client" notices={n(["appointments"])} />
         <InvoicesPanel app={app} mode="client" rates={await rateOptions()} notices={n(["payments"])} />

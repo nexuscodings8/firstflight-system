@@ -2,6 +2,7 @@
 // which stage moves are allowed. Pure and unit-tested; the server applies these on every change.
 import { STAGES, STAGE_LABEL, type Stage } from "./format";
 import type { Condition, FeePlan, PlanRow } from "./fees";
+import { visaConditionText, visaScheduleProblem } from "./visa-flow";
 
 const idx = (st: string) => STAGES.indexOf(st as Stage);
 export const MAX_INSTALMENTS = 5;
@@ -14,6 +15,7 @@ export const conditionOf = (r: Pick<PlanRow, "condition">): Condition => r.condi
 
 export function conditionText(c: Condition, who: "client" | "staff" = "client") {
   const your = who === "client" ? "your" : "the";
+  if (c.startsWith("VSTAGE:")) return visaConditionText(c);
   if (c === "INITIAL") return who === "client" ? "Payable now (first instalment)" : "At initial invoicing";
   if (c === "OFFER_LETTER") return `Payable after ${your} offer letter is received`;
   if (c === "VISA") return `Payable after ${your} visa is issued`;
@@ -25,6 +27,7 @@ export function gateOf(c: Condition): Stage {
   if (c === "INITIAL") return "DOCUMENT_SIGNING";
   if (c === "OFFER_LETTER") return "VISA_PROCESSING";
   if (c === "VISA") return "FINAL_COLLECTION";
+  if (c.startsWith("VSTAGE:")) return "COMPLETED"; // visa workflow: gates are checked in lib/visa-flow.ts
   const i = idx(c.slice(6));
   return STAGES[Math.min(i + 1, STAGES.length - 1)];
 }
@@ -35,6 +38,7 @@ export function conditionMet(c: Condition, x: Ctx) {
   if (c === "INITIAL") return idx(x.stage) >= idx("INITIAL_PAYMENT");
   if (c === "OFFER_LETTER") return x.offerLetter;
   if (c === "VISA") return x.visa;
+  if (c.startsWith("VSTAGE:")) return false;
   return idx(x.stage) >= idx(c.slice(6));
 }
 
@@ -44,7 +48,7 @@ export const loanAllowed = (plan: Pick<FeePlan, "installments"> | null | undefin
 
 export type DraftRow = { label: string; cents: number; condition: Condition; dueDays: number; loanEligible: boolean; historical: boolean };
 /** Checks a schedule Finance or Admin is about to confirm. Returns an error message, or null. */
-export function validateSchedule(totalCents: number, rows: DraftRow[], service: string): string | null {
+export function validateSchedule(totalCents: number, rows: DraftRow[], service: string, visaFlow = false): string | null {
   if (totalCents <= 0) return "Enter the total agreed service fee.";
   if (rows.length < 1 || rows.length > MAX_INSTALMENTS) return `Use between 1 and ${MAX_INSTALMENTS} instalments.`;
   for (const [i, r] of rows.entries()) {
@@ -52,12 +56,14 @@ export function validateSchedule(totalCents: number, rows: DraftRow[], service: 
     if (!r.label.trim()) return `Give ${n.toLowerCase()} a name, e.g. "Deposit".`;
     if (!Number.isInteger(r.cents) || r.cents <= 0) return `${n} needs an amount above zero.`;
     if (!Number.isInteger(r.dueDays) || r.dueDays < 0 || r.dueDays > 365) return `${n}: days to pay must be between 0 and 365.`;
+    if (visaFlow) { if (r.loanEligible && !(rows.length === 3 && i === 2)) return "A loan can only be allowed on the third and final instalment of a schedule with exactly three instalments."; continue; }
     const okCond = r.condition === "INITIAL" || r.condition === "OFFER_LETTER" || r.condition === "VISA" || (r.condition.startsWith("STAGE:") && STAGE_CONDITIONS.includes(r.condition.slice(6) as Stage));
     if (!okCond) return `${n}: choose when it becomes payable.`;
     if (r.condition === "OFFER_LETTER" && !needsOffer(service)) return `${n}: this service has no offer letter. Choose another condition.`;
     if (r.loanEligible && !(rows.length === 3 && i === 2)) return "A loan can only be allowed on the third and final instalment of a schedule with exactly three instalments.";
   }
-  if (!rows[0].historical && rows[0].condition !== "INITIAL") return "The first instalment is always payable at initial invoicing.";
+  if (visaFlow) { const bad = visaScheduleProblem(rows.map((r) => (r.historical ? "INITIAL" : r.condition))); if (bad) return bad; }
+  else if (!rows[0].historical && rows[0].condition !== "INITIAL") return "The first instalment is always payable at initial invoicing.";
   const sum = rows.reduce((t, r) => t + r.cents, 0);
   if (sum !== totalCents) return `The instalments add up to ${(sum / 100).toFixed(2)}, but the agreed fee is ${(totalCents / 100).toFixed(2)}. They must match exactly.`;
   return null;

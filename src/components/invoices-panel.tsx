@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { visaConditionText } from "@/lib/visa-flow";
 import { issueInvoice, recordPayment, voidInvoice } from "@/app/staff/(app)/finance/actions";
 import { removeFeePlan, startFromRule } from "@/app/staff/(app)/finance/fee-actions";
 import { planConfirmed, type Condition, type FeePlan, type Installment } from "@/lib/fees";
@@ -88,7 +89,7 @@ function ScheduleBox({ app, rules, finance, client, rates }: { app: FullApplicat
           </ActionForm>
         )}
         <p className="mt-2 text-sm muted">{rules.length ? "Or set the amounts yourself:" : <>No fee rule applies. <Link className="font-semibold text-brand underline" href="/staff/finance/fees">Set up service fees</Link>, or set the amounts yourself:</>}</p>
-        <ScheduleForm applicationId={app.id} service={app.service} currency={app.invoices[0]?.currency ?? "USD"} total="" rows={[]} confirmed={false} existingClient={app.origin === "EXISTING"} currencies={CURRENCIES} lockedPrice={null} />
+        <ScheduleForm applicationId={app.id} service={app.service} currency={app.invoices[0]?.currency ?? "USD"} total="" rows={[]} confirmed={false} existingClient={app.origin === "EXISTING"} currencies={CURRENCIES} lockedPrice={null} visaFlow={!!app.visaStage} />
       </div>
     );
   }
@@ -99,7 +100,7 @@ function ScheduleBox({ app, rules, finance, client, rates }: { app: FullApplicat
   const scheduled = rows.filter((r) => r.state === "SCHEDULED" || r.state === "HISTORICAL_PENDING").reduce((n, r) => n + Math.round(Number(r.amount) * 100), 0);
   const refunded = app.refunds.filter((r) => r.state === "COMPLETED" && r.kind === "REFUND").reduce((n, r) => n + Math.round(Number(r.paidAmount ?? 0) * 100), 0);
   const form = finance && app.status === "ACTIVE" ? (
-    <ScheduleForm applicationId={app.id} service={app.service} currency={plan.currency} total={plan.amount} confirmed={confirmed} existingClient={app.origin === "EXISTING"} currencies={CURRENCIES} lockedPrice={confirmed ? null : money(plan.amount, plan.currency)}
+    <ScheduleForm applicationId={app.id} service={app.service} currency={plan.currency} total={plan.amount} confirmed={confirmed} existingClient={app.origin === "EXISTING"} currencies={CURRENCIES} lockedPrice={confirmed ? null : money(plan.amount, plan.currency)} visaFlow={!!app.visaStage}
       rows={plan.installments.map((r) => ({ label: r.label, amount: r.amount, condition: conditionOf(r), dueDays: r.dueDays ?? 7, loanEligible: !!r.loanEligible, historical: !!r.historical, locked: confirmed && !!r.invoiceId, invoiceNumber: r.invoiceNumber }))} />
   ) : null;
   return (
@@ -117,11 +118,16 @@ function ScheduleBox({ app, rules, finance, client, rates }: { app: FullApplicat
         {rows.map((r) => (
           <li key={r.i} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm" data-testid="instalment">
             <div><p className="font-semibold">Instalment {r.i + 1}: {r.label} · {money(r.amount, plan.currency)}</p>
-              <p className="muted">{r.historical ? "Paid before the platform" : conditionText(r.condition, client ? "client" : "staff")}{r.invoiceNumber ? ` · invoice ${r.invoiceNumber}` : ""}{r.dueDate && r.state !== "PAID" ? ` · due ${date(r.dueDate)}` : ""}{r.loan ? " · loan possible" : ""}</p></div>
+              <p className="muted">{r.historical ? "Paid before the platform" : app.visaStage ? visaConditionText(r.condition) : conditionText(r.condition, client ? "client" : "staff")}{r.invoiceNumber ? ` · invoice ${r.invoiceNumber}` : ""}{r.dueDate && r.state !== "PAID" ? ` · due ${date(r.dueDate)}` : ""}{r.loan ? " · loan possible" : ""}</p></div>
             <span className={`badge ${ROW_BADGE[r.state][1]}`}>{confirmed || r.state !== "SCHEDULED" ? ROW_BADGE[r.state][0] : "Proposed"}</span>
           </li>
         ))}
       </ol>
+      {app.paymentSubmissions.some((x) => x.source === "CONSULTANT" && (x.status === "PENDING" || x.status === "CORRECTION")) && (
+        <ul className="mt-3 grid gap-1 text-sm" aria-label="Payments awaiting approval">
+          {app.paymentSubmissions.filter((x) => x.source === "CONSULTANT" && (x.status === "PENDING" || x.status === "CORRECTION")).map((x) => (
+            <li key={x.id} className="rounded-lg bg-blue-50 px-3 py-2" data-testid="consultant-entry">{x.originalAmount ? amountText(Math.round(Number(x.originalAmount) * 100), x.originalCurrency ?? plan.currency) : money(x.amount, plan.currency)} paid {date(x.paidAt)}{x.instalmentIndex !== null ? ` · instalment ${x.instalmentIndex + 1}` : ""} · recorded by {client ? "your consultant" : "the consultant"} ({x.submissionRef}) · <strong>{x.status === "PENDING" ? "awaiting Finance approval" : "correction requested"}</strong>; not counted until approved.</li>))}
+        </ul>)}
       <p className="mt-2 text-xs muted">Price agreed on {date(new Date(plan.appliedAt))}{plan.confirmedAt ? `; schedule confirmed on ${date(new Date(plan.confirmedAt))}${finance && plan.confirmedBy ? ` by ${plan.confirmedBy}` : ""}` : ""}. It doesn&apos;t change if public prices change later.</p>
       {form && (confirmed ? <details className="mt-3"><summary className="cursor-pointer text-sm font-semibold text-brand">Change instalments not invoiced yet</summary>{form}</details> : <div className="mt-3"><h3 className="text-base">Confirm the instalment schedule</h3>{form}</div>)}
       {finance && !rows.some((r) => r.invoiceNumber) && app.status === "ACTIVE" && (

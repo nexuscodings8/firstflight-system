@@ -7,6 +7,7 @@ import { conditionOf, gateOf, stageBlock, type GateFacts } from "./schedule";
 import { activateDue, scheduleContext } from "./fee-plan";
 import { logActivity, notify } from "./activity";
 import { STAGE_LABEL } from "./format";
+import { visaAdvance } from "./visa";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -33,6 +34,9 @@ export async function factsFor(x: typeof db | Tx, appId: string) {
  * After any move, instalments whose stage condition is now met are invoiced.
  */
 export async function autoAdvance(tx: Tx, appId: string, actorId: string | null) {
+  // Visa workflow: its own rule (Visa form completed → Appointment and biometrics once the required payment is approved).
+  const [v] = await tx.select({ visaStage: s.applications.visaStage }).from(s.applications).where(eq(s.applications.id, appId));
+  if (v?.visaStage) { await visaAdvance(tx, appId, actorId); await activateDue(tx, appId, actorId); return; }
   for (let guard = 0; guard < 4; guard++) {
     const f = await factsFor(tx, appId);
     if (f.status !== "ACTIVE") return;

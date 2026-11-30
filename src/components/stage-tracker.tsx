@@ -1,4 +1,5 @@
 import { STAGES, STAGE_LABEL } from "@/lib/format";
+import { VISA_STAGES, VISA_STAGE_LABEL } from "@/lib/visa-flow";
 
 /** FIRST FLIGHT's little plane, from the brand demo; marks the current step. */
 export function PlaneArt({ className = "" }: { className?: string }) {
@@ -31,6 +32,30 @@ export function StageTracker({ stage, status }: { stage: string; status: string 
               ? <PlaneArt className={`absolute -left-2.5 top-1 h-[17px] w-11 sm:left-1/2 sm:top-px sm:h-6 sm:w-[62px] sm:-translate-x-[46%] ${stopped ? "grayscale" : ""}`} />
               : <span aria-hidden="true" className={`absolute left-0 top-0.5 z-[1] size-[22px] rounded-full border-4 sm:left-1/2 sm:top-1 sm:-translate-x-1/2 ${done ? "border-brand bg-brand" : "border-line bg-white"}`} />}
             <b className="block font-semibold">{STAGE_LABEL[st]}</b>
+            <span className={`block text-[13px] ${now ? (stopped ? "font-semibold text-red-700" : "font-semibold text-brand") : "muted"}`}>{state}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The six visa processing stages, the same route style as the general tracker. */
+export function VisaTracker({ visaStage, status, decided }: { visaStage: string; status: string; decided?: boolean }) {
+  const cur = VISA_STAGES.indexOf(visaStage as (typeof VISA_STAGES)[number]) + (decided && status !== "ACTIVE" ? 1 : 0);
+  const stopped = ["NOT_ELIGIBLE", "UNSUCCESSFUL", "WITHDRAWN"].includes(status) && !decided;
+  return (
+    <ol className="grid grid-cols-1 sm:grid-cols-6" aria-label="Visa application progress" data-testid="visa-tracker">
+      {VISA_STAGES.map((st, i) => {
+        const done = i < cur, now = i === cur;
+        const state = done ? "Completed" : now ? (stopped ? "Stopped" : "In progress") : "Upcoming";
+        return (
+          <li key={st} data-stage={st} data-state={state} className="relative pb-[18px] pl-11 text-left text-sm leading-snug sm:px-1.5 sm:pb-0 sm:pt-9 sm:text-center" aria-current={now ? "step" : undefined}>
+            {i > 0 && <span aria-hidden="true" className={`absolute left-[9px] -top-1/2 bottom-1/2 w-1 sm:-left-1/2 sm:right-1/2 sm:top-[13px] sm:bottom-auto sm:h-1 sm:w-auto ${done || now ? "bg-brand" : "bg-line"}`} />}
+            {now
+              ? <PlaneArt className={`absolute -left-2.5 top-1 h-[17px] w-11 sm:left-1/2 sm:top-px sm:h-6 sm:w-[62px] sm:-translate-x-[46%] ${stopped ? "grayscale" : ""}`} />
+              : <span aria-hidden="true" className={`absolute left-0 top-0.5 z-[1] size-[22px] rounded-full border-4 sm:left-1/2 sm:top-1 sm:-translate-x-1/2 ${done ? "border-brand bg-brand" : "border-line bg-white"}`} />}
+            <b className="block font-semibold">{i + 1}. {VISA_STAGE_LABEL[st]}</b>
             <span className={`block text-[13px] ${now ? (stopped ? "font-semibold text-red-700" : "font-semibold text-brand") : "muted"}`}>{state}</span>
           </li>
         );

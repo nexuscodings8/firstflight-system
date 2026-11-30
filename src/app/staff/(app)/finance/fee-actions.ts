@@ -12,6 +12,8 @@ import { matchingRules, planConfirmed, validateInstallments, type Condition, typ
 import { MAX_INSTALMENTS, conditionOf, conditionText, validateSchedule, type DraftRow } from "@/lib/schedule";
 import { scopeOf } from "@/lib/fee-scope";
 import { activateDue, draftPlan } from "@/lib/fee-plan";
+import { visaIdx } from "@/lib/visa-flow";
+import { visaAdvance } from "@/lib/visa";
 import { STAGES, STAGE_LABEL, money } from "@/lib/format";
 
 export type FeeState = { ok?: string; error?: string } | undefined;
@@ -112,7 +114,10 @@ export async function confirmSchedule(_: FeeState, fd: FormData): Promise<FeeSta
   if (!app) return { error: "Application not found." };
   if (app.status !== "ACTIVE") return { error: closedWhy(app.status) };
   const existingClient = app.origin === "EXISTING";
-  if (!existingClient && STAGES.indexOf(app.stage) < STAGES.indexOf("INITIAL_PAYMENT")) return { error: `The schedule is set at ${STAGE_LABEL.INITIAL_PAYMENT}. The consultant moves the application there after the eligibility review.` };
+  if (app.visaStage) {
+    // Visa workflow: Finance sets the invoice and payment terms once the client has submitted the visa form.
+    if (!existingClient && visaIdx(app.visaStage) < visaIdx("FORM_COMPLETED")) return { error: "Visa applications are invoiced once the client has submitted the visa form (stage 3, Visa form completed)." };
+  } else if (!existingClient && STAGES.indexOf(app.stage) < STAGES.indexOf("INITIAL_PAYMENT")) return { error: `The schedule is set at ${STAGE_LABEL.INITIAL_PAYMENT}. The consultant moves the application there after the eligibility review.` };
   const old = app.feePlan as FeePlan | null;
   const confirmed = planConfirmed(old);
   const currency = confirmed ? old!.currency : str(fd, "currency", 3);
@@ -120,7 +125,7 @@ export async function confirmSchedule(_: FeeState, fd: FormData): Promise<FeeSta
   const totalCents = confirmed ? Math.round(Number(old!.amount) * 100) : parseAmount(str(fd, "total", 30)) ?? 0;
   const rows = readRows(fd);
   if (!existingClient && rows.some((r) => r.historical)) return { error: "Only existing clients registered from before the platform can have instalments paid before the platform." };
-  const bad = validateSchedule(totalCents, rows, app.service);
+  const bad = validateSchedule(totalCents, rows, app.service, !!app.visaStage);
   if (bad) return { error: bad };
   const reason = str(fd, "reason", 300);
   const priceChanged = !!old && Math.round(Number(old.amount) * 100) !== totalCents;
@@ -152,8 +157,11 @@ export async function confirmSchedule(_: FeeState, fd: FormData): Promise<FeeSta
     await logActivity(tx, { actorId: user.id, action: confirmed ? "fee.schedule_changed" : "fee.schedule_confirmed", entityType: "application", entityId: app.id, applicationId: app.id,
       summary: `${user.name} ${confirmed ? "changed" : "confirmed"} the instalment schedule of ${app.reference}: ${money(plan.amount, currency)} in ${rows.length}: ${desc}${reason ? `. Reason: ${reason}` : ""}`,
       changes: { schedule: [old?.installments.map((x) => [x.label, x.amount, x.condition ?? "INITIAL"]) ?? null, plan.installments.map((x) => [x.label, x.amount, x.condition])], ...(priceChanged ? { total: [old?.amount, plan.amount] } : {}) } });
+    if (app.visaStage && !confirmed) await notify(tx, { userId: app.clientId, title: "Invoice generated for your visa application", body: `${app.reference}: ${money(plan.amount, currency)}${rows.length > 1 ? `, in ${rows.length} instalments` : ", to pay in full"}. Your application moves to Appointment and biometrics once the required payment is approved.`, link: `/portal/applications/${app.id}#invoices`, section: "payments", applicationId: app.id });
     await notify(tx, { userId: app.clientId, title: confirmed ? "Your payment schedule changed" : "Your payment schedule", body: `${app.reference}: ${money(plan.amount, currency)} in ${rows.length} instalment${rows.length === 1 ? "" : "s"}. You're asked to pay each one only when it becomes payable.${reason ? ` ${reason}` : ""}`, link: `/portal/applications/${app.id}#invoices` });
-    return activateDue(tx, app.id, user.id);
+    const made = await activateDue(tx, app.id, user.id);
+    if (app.visaStage) await visaAdvance(tx, app.id, user.id); // e.g. the required instalment was already paid
+    return made;
   });
   await emailUser(app.clientId, `Payment schedule for ${app.reference}`, `Your service fee for ${app.reference} is ${money(plan.amount, currency)}, in ${rows.length} instalment${rows.length === 1 ? "" : "s"}:\n\n${plan.installments.map((x, i) => `${i + 1}. ${x.label}: ${money(x.amount, currency)}, ${x.historical ? "already paid before the platform (being confirmed by Finance)" : conditionText(conditionOf(x)).toLowerCase()}`).join("\n")}${made.length ? `\n\nPayable now: ${made.map((m) => `${m.number} (${money(m.amount, currency)}, due ${m.dueDate.toLocaleDateString("en-GB")})`).join(", ")}.` : ""}${reason ? `\n\n${reason}` : ""}`, `/portal/applications/${app.id}`);
   for (const p of [`/staff/applications/${app.id}`, `/portal/applications/${app.id}`, "/staff/finance"]) revalidatePath(p);

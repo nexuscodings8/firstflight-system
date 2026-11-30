@@ -10,6 +10,7 @@ import { scopeOf } from "./fee-scope";
 import { draftPlan, allRules } from "./fee-plan";
 import { money } from "./format";
 import { assignInTx } from "./assignment";
+import { startVisaCase } from "./visa";
 
 type Selection = NonNullable<Awaited<ReturnType<typeof resolveSelection>>>;
 
@@ -53,10 +54,13 @@ export async function createApplication(opts: {
     const reference = await nextRef(tx, SERVICE_PREFIX[sel.service]);
     const [a] = await tx.insert(s.applications).values({
       reference, service: sel.service, clientId: client.id, jobId: sel.jobId, programId: sel.programId, visaGuidanceId: sel.visaGuidanceId, previousApplicationId: previous,
+      // Every visa application follows the dedicated visa workflow (six stages).
+      visaStage: sel.service === "VISA" && sel.visaGuidanceId ? "REQUEST" : null,
       selection: { title: sel.title, details: sel.details, visa: sel.visa ?? null, submittedAt: new Date().toISOString() }, clientNote: opts.note,
     }).returning();
+    if (a.visaStage && sel.visaGuidanceId) await startVisaCase(tx, a.id, sel.visaGuidanceId);
     if (sel.checklist.length) await tx.insert(s.checklistItems).values(sel.checklist.map((c, i) => ({ applicationId: a.id, label: c.label, mandatory: c.mandatory, sortOrder: i })));
-    const plan = rule ? await draftPlan(tx, { id: a.id, service: a.service }, rule, "Agreed at application") : null;
+    const plan = rule ? await draftPlan(tx, { id: a.id, service: a.service, visa: !!a.visaStage }, rule, "Agreed at application") : null;
     await logActivity(tx, { actorId: actor.id, action: "application.submitted", entityType: "application", entityId: a.id, applicationId: a.id,
       summary: opts.via === "client" ? `${client.name} submitted ${reference}: ${sel.title}` : `${actor.name} created ${reference} for ${client.name}: ${sel.title}` });
     if (plan) await logActivity(tx, { actorId: actor.id, action: "fee.applied", entityType: "application", entityId: a.id, applicationId: a.id, summary: `Fee "${plan.ruleName}" (${money(plan.amount, plan.currency)} in ${plan.installments.length} instalment${plan.installments.length === 1 ? "" : "s"}) locked in for ${reference}; Finance confirms the instalment schedule at initial invoicing` });

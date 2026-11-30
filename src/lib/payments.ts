@@ -1,7 +1,7 @@
 import "server-only";
 import { postClientPayment } from "./accounting/post";
-import { snapshot } from "./fx";
-import { amountText, rateText } from "./fx-calc";
+import { snapshot, type Snapshot } from "./fx";
+import { amountText, convert, rateText, toRwf } from "./fx-calc";
 import { eq, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { logActivity, notify } from "./activity";
@@ -27,6 +27,10 @@ export async function approvePaymentTx(tx: Tx, p: {
    * Without it, "cents" is in the invoice currency.
    */ paid?: { cents: number; currency: string; rateId?: string | null; invoiceRateId?: string | null };
   /** The moment whose exchange rates apply (default: now, when Finance confirms). */ rateAt?: Date;
+  /**
+   * Rates Finance decided for this payment (the recorded rates for its date, or ones Finance set with a reason when
+   * none were recorded), and the amount it counts for on this invoice when one payment is spread over instalments.
+   */ fixed?: { rate: string; invoiceRate: string; note?: string | null; invoiceCents?: number };
 }) {
   if ((p.method === "LOAN" || p.loanFunded) && !p.viaLoanApproval) throw Object.assign(new Error("loan"), { code: "LOAN" });
   const [inv] = await tx.select().from(s.invoices).where(eq(s.invoices.id, p.invoiceId)).for("update");
@@ -35,7 +39,8 @@ export async function approvePaymentTx(tx: Tx, p: {
   if (app?.status === "ON_HOLD") throw Object.assign(new Error("hold"), { code: "HOLD" });
   // Exchange rates: the paid amount keeps its currency; its RWF value (for the books) and what it counts for on
   // the invoice come from the rate in effect when the payment is confirmed (or the rate the client locked).
-  const fx = await snapshot(tx, { cents: p.paid?.cents ?? p.cents, currency: p.paid?.currency ?? inv.currency, invoiceCurrency: inv.currency, at: p.rateAt ?? new Date(), rateId: p.paid?.rateId, invoiceRateId: p.paid?.invoiceRateId });
+  const fx = p.fixed ? fixedSnapshot(p.paid?.cents ?? p.cents, p.paid?.currency ?? inv.currency, inv.currency, p.fixed)
+    : await snapshot(tx, { cents: p.paid?.cents ?? p.cents, currency: p.paid?.currency ?? inv.currency, invoiceCurrency: inv.currency, at: p.rateAt ?? new Date(), rateId: p.paid?.rateId, invoiceRateId: p.paid?.invoiceRateId });
   if ("missing" in fx) throw Object.assign(new Error("norate"), { code: "NORATE", currency: fx.missing });
   p = { ...p, cents: fx.invoiceCents };
   const already = await tx.select({ amount: s.payments.amount }).from(s.payments).where(eq(s.payments.invoiceId, inv.id));
@@ -45,7 +50,7 @@ export async function approvePaymentTx(tx: Tx, p: {
   if (dupe) throw Object.assign(new Error("dupe"), { code: "23505" });
   const receiptNumber = await nextRef(tx, "RC");
   const [row] = await tx.insert(s.payments).values({ invoiceId: inv.id, amount: fromCents(p.cents), method: p.method, reference: p.reference, receiptNumber, paidAt: p.paidAt, note: p.note || null, loanFunded: !!p.loanFunded, loanProvider: p.loanFunded ? p.loanProvider ?? null : null, historical: !!p.historical, recordedById: p.actor.id,
-    originalAmount: fromCents(fx.originalCents), originalCurrency: fx.originalCurrency, exchangeRate: fx.rate.rate, rateId: fx.rate.id, rwfAmount: fromCents(fx.rwfCents), invoiceRate: fx.invoiceRate.rate, rateAppliedAt: p.rateAt ?? new Date() }).returning();
+    originalAmount: fromCents(fx.originalCents), originalCurrency: fx.originalCurrency, exchangeRate: fx.rate.rate, rateId: fx.rate.id, rwfAmount: fromCents(fx.rwfCents), invoiceRate: fx.invoiceRate.rate, rateAppliedAt: p.rateAt ?? new Date(), rateNote: p.fixed?.note ?? null }).returning();
   // The verified payment goes into the books in the same transaction (one journal entry, never two).
   await postClientPayment(tx, row.id);
   const status = statusAfterPayments(inv.status, Math.round(Number(inv.amount) * 100), before + p.cents);
@@ -56,6 +61,12 @@ export async function approvePaymentTx(tx: Tx, p: {
   if (app.consultantId) await notify(tx, { userId: app.consultantId, title: "Client payment approved", body: `${app.reference}: ${inv.number} is now ${status === "PAID" ? "paid in full" : "partly paid"}.`, link: `/staff/applications/${app.id}` });
   await autoAdvance(tx, app.id, p.actor.id);
   return { payment: row, invoice: inv, app };
+}
+
+/** A snapshot from rates Finance decided (no rate lookup). */
+function fixedSnapshot(cents: number, currency: string, invoiceCurrency: string, f: { rate: string; invoiceRate: string; invoiceCents?: number }): Snapshot {
+  const rate = { id: null, currency, rate: f.rate, effectiveFrom: null }, invoiceRate = { id: null, currency: invoiceCurrency, rate: currency === invoiceCurrency ? f.rate : f.invoiceRate, effectiveFrom: null };
+  return { originalCents: cents, originalCurrency: currency, rate, rwfCents: toRwf(cents, f.rate), invoiceRate, invoiceCents: f.invoiceCents ?? (currency === invoiceCurrency ? cents : convert(cents, f.rate, invoiceRate.rate)) };
 }
 
 /** Human message for the errors approvePaymentTx throws; null for anything unexpected. */

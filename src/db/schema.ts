@@ -145,7 +145,33 @@ export const visaCategories = pgTable("visa_categories", {
   slug: text("slug").notNull().unique(),
   sortOrder: integer("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
+  // Visa processing configuration (Admin → Visa services). Copied onto each new application, so later changes
+  // never alter applications already in progress.
+  description: text("description"),
+  appointmentRequirement: text("appointment_requirement").notNull().default("REQUIRED"), // REQUIRED | OPTIONAL | NOT_REQUIRED
+  biometricsRequirement: text("biometrics_requirement").notNull().default("REQUIRED"),
+  processingNotes: text("processing_notes"),
+  outcomes: jsonb("outcomes").$type<VisaOutcome[]>().notNull().default([{ label: "Approved", result: "APPROVED" }, { label: "Rejected", result: "REJECTED" }]),
 });
+export type VisaOutcome = { label: string; result: "APPROVED" | "REJECTED" | "WITHDRAWN" | "OTHER" };
+export type VisaFormField = { key: string; label: string; type: "text" | "textarea" | "date" | "select" | "yesno" | "file"; required: boolean; options?: string[]; help?: string };
+
+// Application forms Admin issues for a visa category, for one destination (or every destination when null).
+// The most specific active form is sent to the client once their documents are validated.
+export const visaForms = pgTable("visa_forms", {
+  id: id(),
+  categoryId: text("category_id").notNull().references(() => visaCategories.id),
+  destinationIso: text("destination_iso"),
+  title: text("title").notNull(),
+  instructions: text("instructions"),
+  fields: jsonb("fields").$type<VisaFormField[]>().notNull(),
+  templateKey: text("template_key"), templateName: text("template_name"), templateMime: text("template_mime"), // official form to download (optional)
+  version: integer("version").notNull().default(1),
+  active: boolean("active").notNull().default(true),
+  updatedById: text("updated_by_id").notNull().references(() => users.id),
+  createdAt: created(),
+  updatedAt: updated(),
+}, (t) => [index("visa_forms_lookup").on(t.categoryId, t.destinationIso)]);
 
 // Source-backed guidance kept by staff. Matching picks the most specific published entry for the
 // destination + purpose (nationality, residence, city). Missing, stale or flagged entries route to a consultation.
@@ -212,6 +238,9 @@ export const applications = pgTable("applications", {
   contractSignModeAt: timestamp("contract_sign_mode_at", { withTimezone: true }),
   stage: stage("stage").notNull().default("SUBMITTED"),
   status: applicationStatus("status").notNull().default("ACTIVE"),
+  // Visa applications made since the dedicated visa workflow: REQUEST | DOCUMENTS | FORM_COMPLETED | APPOINTMENT |
+  // EMBASSY | DECISION. Null for work/study applications and for visa applications made before it.
+  visaStage: text("visa_stage"),
   createdAt: created(),
   updatedAt: updated(),
 }, (t) => [index("applications_client_idx").on(t.clientId), index("applications_consultant_idx").on(t.consultantId), index("applications_status_stage_idx").on(t.status, t.stage)]);
@@ -229,6 +258,60 @@ export const checklistItems = pgTable("checklist_items", {
   sortOrder: integer("sort_order").notNull().default(0),
   updatedAt: updated(),
 }, (t) => [index("checklist_application_idx").on(t.applicationId)]);
+
+// One per visa-workflow application: the category's requirements as they were when the client applied, and the
+// appointment, embassy submission and decision records.
+export const visaCases = pgTable("visa_cases", {
+  id: id(),
+  applicationId: text("application_id").notNull().unique().references(() => applications.id, { onDelete: "cascade" }),
+  categoryId: text("category_id").references(() => visaCategories.id),
+  categoryName: text("category_name").notNull(),
+  destinationIso: text("destination_iso").notNull(),
+  destinationName: text("destination_name").notNull(),
+  appointmentRequirement: text("appointment_requirement").notNull(),
+  biometricsRequirement: text("biometrics_requirement").notNull(),
+  processingNotes: text("processing_notes"),
+  outcomes: jsonb("outcomes").$type<VisaOutcome[]>().notNull(),
+  appointmentStatus: text("appointment_status").notNull().default("PENDING"), // PENDING | SCHEDULED | COMPLETED | NOT_REQUIRED
+  appointmentAt: timestamp("appointment_at", { withTimezone: true }),
+  appointmentLocation: text("appointment_location"),
+  appointmentInstructions: text("appointment_instructions"),
+  appointmentCompletedAt: timestamp("appointment_completed_at", { withTimezone: true }),
+  biometricsStatus: text("biometrics_status").notNull().default("PENDING"), // PENDING | COMPLETED | NOT_REQUIRED
+  biometricsCompletedAt: timestamp("biometrics_completed_at", { withTimezone: true }),
+  notRequiredReason: text("not_required_reason"),
+  embassySubmittedAt: timestamp("embassy_submitted_at", { withTimezone: true }),
+  embassyName: text("embassy_name"),
+  embassyReference: text("embassy_reference"),
+  embassyNote: text("embassy_note"),
+  decisionOutcome: text("decision_outcome"),
+  decisionResult: text("decision_result"),
+  decisionAt: timestamp("decision_at", { withTimezone: true }),
+  decisionNote: text("decision_note"),
+  createdAt: created(),
+  updatedAt: updated(),
+});
+
+// The visa form sent to the client (a copy of the form as it was when issued) and the client's answers.
+export const visaFormResponses = pgTable("visa_form_responses", {
+  id: id(),
+  applicationId: text("application_id").notNull().unique().references(() => applications.id, { onDelete: "cascade" }),
+  formId: text("form_id").notNull().references(() => visaForms.id),
+  formVersion: integer("form_version").notNull(),
+  title: text("title").notNull(),
+  instructions: text("instructions"),
+  fields: jsonb("fields").$type<VisaFormField[]>().notNull(),
+  templateKey: text("template_key"), templateName: text("template_name"), templateMime: text("template_mime"),
+  answers: jsonb("answers").$type<Record<string, string>>().notNull().default({}),
+  files: jsonb("files").$type<Record<string, { key: string; name: string; mime: string }>>().notNull().default({}),
+  status: text("status").notNull().default("ISSUED"), // ISSUED | SUBMITTED | CORRECTION
+  correctionNote: text("correction_note"),
+  issuedById: text("issued_by_id").references(() => users.id), // null: issued automatically on document validation
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  reviewedById: text("reviewed_by_id").references(() => users.id),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+});
 
 export const documents = pgTable("documents", {
   id: id(),
@@ -305,6 +388,7 @@ export const payments = pgTable("payments", {
   rwfAmount: numeric("rwf_amount", { precision: 16, scale: 2 }),
   invoiceRate: numeric("invoice_rate", { precision: 18, scale: 6 }), // RWF per 1 unit of the invoice currency (cross rate)
   rateAppliedAt: timestamp("rate_applied_at", { withTimezone: true }),
+  rateNote: text("rate_note"), // a rate set by Finance (no recorded rate for the payment date), with the reason
   recordedById: text("recorded_by_id").notNull().references(() => users.id),
   createdAt: created(),
 }, (t) => [index("payments_invoice_idx").on(t.invoiceId)]);
@@ -518,7 +602,8 @@ export const appointments = pgTable("appointments", {
 // Payments reported by clients (with proof) or prepared by Finance, waiting for Finance approval.
 export const paymentSubmissions = pgTable("payment_submissions", {
   id: id(),
-  invoiceId: text("invoice_id").notNull().references(() => invoices.id),
+  // Null for a consultant's entry not yet tied to an invoice (the instalment isn't invoiced yet, or none chosen).
+  invoiceId: text("invoice_id").references(() => invoices.id),
   applicationId: text("application_id").notNull().references(() => applications.id),
   submittedById: text("submitted_by_id").notNull().references(() => users.id),
   amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
@@ -545,6 +630,15 @@ export const paymentSubmissions = pgTable("payment_submissions", {
   invoiceRate: numeric("invoice_rate", { precision: 18, scale: 6 }),
   invoiceRateId: text("invoice_rate_id"),
   rateLockedAt: timestamp("rate_locked_at", { withTimezone: true }),
+  // Consultant payment entry: a payment an existing client made, recorded by their consultant and counted only once
+  // Finance or an administrator approves it. Status may also be CORRECTION (sent back to the consultant).
+  source: text("source").notNull().default("CLIENT"), // CLIENT | CONSULTANT
+  submissionRef: text("submission_ref").unique(), // PS-YYYY-NNNN
+  instalmentIndex: integer("instalment_index"),
+  consultantNote: text("consultant_note"),
+  correctionNote: text("correction_note"),
+  rateNote: text("rate_note"), // why Finance used a rate other than the recorded rate for the payment date
+  history: jsonb("history").$type<{ at: string; by: string; action: string; note?: string | null; changes?: Record<string, [unknown, unknown]> }[]>().notNull().default([]),
   createdAt: created(),
 }, (t) => [index("payment_submissions_status_idx").on(t.status), index("payment_submissions_invoice_idx").on(t.invoiceId)]);
 
@@ -778,7 +872,7 @@ export const programsRelations = relations(programs, ({ one, many }) => ({
   university: one(universities, { fields: [programs.universityId], references: [universities.id] }),
   requirements: many(requirementItems),
 }));
-export const visaCategoriesRelations = relations(visaCategories, ({ many }) => ({ guidance: many(visaGuidance) }));
+export const visaCategoriesRelations = relations(visaCategories, ({ many }) => ({ guidance: many(visaGuidance), forms: many(visaForms) }));
 export const visaGuidanceRelations = relations(visaGuidance, ({ one, many }) => ({
   category: one(visaCategories, { fields: [visaGuidance.categoryId], references: [visaCategories.id] }),
   requirements: many(requirementItems),
@@ -809,6 +903,17 @@ export const applicationsRelations = relations(applications, ({ one, many }) => 
   visaEstimates: many(visaEstimates),
   historicalPayments: many(historicalPayments),
   loanRequests: many(loanRequests),
+  visaCase: one(visaCases, { fields: [applications.id], references: [visaCases.applicationId] }),
+  visaForm: one(visaFormResponses, { fields: [applications.id], references: [visaFormResponses.applicationId] }),
+}));
+export const visaCasesRelations = relations(visaCases, ({ one }) => ({ application: one(applications, { fields: [visaCases.applicationId], references: [applications.id] }) }));
+export const visaFormResponsesRelations = relations(visaFormResponses, ({ one }) => ({
+  application: one(applications, { fields: [visaFormResponses.applicationId], references: [applications.id] }),
+  reviewedBy: one(users, { fields: [visaFormResponses.reviewedById], references: [users.id], relationName: "visaFormReviewer" }),
+}));
+export const visaFormsRelations = relations(visaForms, ({ one }) => ({
+  category: one(visaCategories, { fields: [visaForms.categoryId], references: [visaCategories.id] }),
+  updatedBy: one(users, { fields: [visaForms.updatedById], references: [users.id], relationName: "visaFormEditor" }),
 }));
 export const checklistItemsRelations = relations(checklistItems, ({ one, many }) => ({
   application: one(applications, { fields: [checklistItems.applicationId], references: [applications.id] }),

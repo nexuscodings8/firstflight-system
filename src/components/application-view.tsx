@@ -1,6 +1,6 @@
 import { dateTime } from "@/lib/format";
 import type { FullApplication } from "@/lib/applications";
-import { StageTracker } from "./stage-tracker";
+import { StageTracker, VisaTracker } from "./stage-tracker";
 import { BoardingPass } from "./boarding-pass";
 import { UploadForm } from "./upload-form";
 import { Icon } from "./icons";
@@ -24,7 +24,7 @@ export function ApplicationView({ app, mode, canUpload, itemTools, checklistFoot
     <div className="grid gap-6">
       <BoardingPass app={app} stub={stub} headingLevel="h1" />
       {sel.details.length > 0 && <dl className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))]">{sel.details.map(([k, v]) => <div key={k} className="rounded-xl border border-line bg-white p-3"><dt className="text-xs muted">{k}</dt><dd className="font-semibold">{v}</dd></div>)}</dl>}
-      <section className="card p-6" aria-label="Application progress"><StageTracker stage={app.stage} status={app.status} /></section>
+      <section className="card p-6" aria-label="Application progress">{app.visaStage ? <VisaTracker visaStage={app.visaStage} status={app.status} decided={!!app.visaCase?.decisionAt} /> : <StageTracker stage={app.stage} status={app.status} />}</section>
       {nextStep && <section className="rounded-2xl border border-line border-l-4 border-l-gold bg-white p-5 shadow-sm"><h2 className="text-lg">Next step</h2><p className="mt-1">{nextStep}</p></section>}
 
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">

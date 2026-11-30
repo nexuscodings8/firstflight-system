@@ -4,12 +4,14 @@ import { confirmSchedule } from "@/app/staff/(app)/finance/fee-actions";
 import { STAGE_LABEL } from "@/lib/format";
 import { MAX_INSTALMENTS, STAGE_CONDITIONS, needsOffer } from "@/lib/schedule";
 import { ActionForm } from "./action-form";
+import { VISA_CONDITIONS } from "@/lib/visa-flow";
 
 type R = { label: string; amount: string; condition: string; dueDays: number; loanEligible: boolean; historical: boolean; locked: boolean; invoiceNumber: string | null };
 
 /** Finance/Admin editor for one application's instalment schedule. Instalments already invoiced are locked. */
-export function ScheduleForm({ applicationId, service, currency, total, rows: initial, confirmed, existingClient, currencies, lockedPrice }: {
+export function ScheduleForm({ applicationId, service, currency, total, rows: initial, confirmed, existingClient, currencies, lockedPrice, visaFlow = false }: {
   applicationId: string; service: string; currency: string; total: string; rows: R[]; confirmed: boolean; existingClient: boolean; currencies: readonly string[]; lockedPrice: string | null;
+  /** Visa workflow: conditions are visa stages, and "full payment" is one instalment. */ visaFlow?: boolean;
 }) {
   const [rows, setRows] = useState<R[]>(initial.length ? initial : [{ label: "Deposit", amount: total, condition: "INITIAL", dueDays: 7, loanEligible: false, historical: false, locked: false, invoiceNumber: null }]);
   const [tot, setTot] = useState(total);
@@ -17,7 +19,7 @@ export function ScheduleForm({ applicationId, service, currency, total, rows: in
   const sum = rows.reduce((t, r) => t + cents(r.amount), 0);
   const diff = cents(tot) - sum;
   const set = (i: number, p: Partial<R>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const conds: [string, string][] = [["INITIAL", "At initial invoicing (now)"], ...STAGE_CONDITIONS.map((st): [string, string] => [`STAGE:${st}`, `When the application reaches ${STAGE_LABEL[st]}`]), ...(needsOffer(service) ? [["OFFER_LETTER", "After the offer letter is received"] as [string, string]] : []), ["VISA", "After the visa is issued"]];
+  const conds: [string, string][] = visaFlow ? VISA_CONDITIONS.map((c): [string, string] => [c.value, c.label]) : [["INITIAL", "At initial invoicing (now)"], ...STAGE_CONDITIONS.map((st): [string, string] => [`STAGE:${st}`, `When the application reaches ${STAGE_LABEL[st]}`]), ...(needsOffer(service) ? [["OFFER_LETTER", "After the offer letter is received"] as [string, string]] : []), ["VISA", "After the visa is issued"]];
   const splitEvenly = () => {
     const free = rows.filter((r) => !r.locked), lockedSum = rows.filter((r) => r.locked).reduce((t, r) => t + cents(r.amount), 0);
     const each = Math.floor((cents(tot) - lockedSum) / Math.max(free.length, 1));
@@ -25,7 +27,7 @@ export function ScheduleForm({ applicationId, service, currency, total, rows: in
     setRows(rows.map((r) => { if (r.locked) return r; k++; const v = k === free.length ? cents(tot) - lockedSum - each * (free.length - 1) : each; return { ...r, amount: (v / 100).toFixed(2) }; }));
   };
   return (
-    <ActionForm action={confirmSchedule} submit={confirmed ? "Save schedule changes" : "Confirm schedule and issue the first invoice"} className="mt-3 grid gap-3" resetOnSuccess={false}>
+    <ActionForm action={confirmSchedule} submit={confirmed ? "Save schedule changes" : visaFlow ? "Generate the invoice" : "Confirm schedule and issue the first invoice"} className="mt-3 grid gap-3" resetOnSuccess={false}>
       <input type="hidden" name="applicationId" value={applicationId} />
       <input type="hidden" name="count" value={rows.length} />
       <div className="grid gap-3 sm:grid-cols-3">
@@ -58,7 +60,7 @@ export function ScheduleForm({ applicationId, service, currency, total, rows: in
         ))}
       </ol>
       <div className="flex flex-wrap gap-2">
-        {rows.length < MAX_INSTALMENTS && <button type="button" className="btn-ghost btn-sm" onClick={() => setRows([...rows, { label: `Instalment ${rows.length + 1}`, amount: "0", condition: "VISA", dueDays: 7, loanEligible: false, historical: false, locked: false, invoiceNumber: null }].map((x, j, a) => (a.length === 3 ? x : { ...x, loanEligible: false })))}>Add an instalment</button>}
+        {rows.length < MAX_INSTALMENTS && <button type="button" className="btn-ghost btn-sm" onClick={() => setRows([...rows, { label: `Instalment ${rows.length + 1}`, amount: "0", condition: visaFlow ? "VSTAGE:APPOINTMENT" : "VISA", dueDays: 7, loanEligible: false, historical: false, locked: false, invoiceNumber: null }].map((x, j, a) => (a.length === 3 ? x : { ...x, loanEligible: false })))}>Add an instalment</button>}
         <button type="button" className="btn-ghost btn-sm" onClick={splitEvenly}>Split the rest evenly</button>
       </div>
       <p className="text-xs muted">Only instalments whose condition is met are invoiced; the others stay scheduled and are invoiced automatically when the stage is reached, the offer letter is uploaded or the visa is recorded. A loan is possible only on the third and final instalment of a three-instalment schedule.</p>

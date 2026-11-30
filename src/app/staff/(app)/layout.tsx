@@ -23,7 +23,9 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
   const unread = await unreadCount(user);
   const notes: NavItem = { href: "/staff/notifications", label: "Notifications", icon: "bell", count: unread };
   const msgs: NavItem = { href: "/staff/messages", label: "Messages", icon: "msg", count: await unreadTotal(user) };
-  const pendingPay = () => n(db.select({ n: count() }).from(s.paymentSubmissions).where(eq(s.paymentSubmissions.status, "PENDING")));
+  const pendingPay = () => n(db.select({ n: count() }).from(s.paymentSubmissions).where(and(eq(s.paymentSubmissions.status, "PENDING"), eq(s.paymentSubmissions.source, "CLIENT"))));
+  const pendingApprovals = () => n(db.select({ n: count() }).from(s.paymentSubmissions).where(and(eq(s.paymentSubmissions.status, "PENDING"), eq(s.paymentSubmissions.source, "CONSULTANT"))));
+  const myCorrections = (id: string) => n(db.select({ n: count() }).from(s.paymentSubmissions).where(and(eq(s.paymentSubmissions.status, "CORRECTION"), eq(s.paymentSubmissions.submittedById, id))));
   const remoteFinal = (consultantId?: string) => n(db.select({ n: count() }).from(s.applications).where(and(eq(s.applications.stage, "FINAL_COLLECTION"), eq(s.applications.status, "ACTIVE"), eq(s.applications.finalCollectionMode, "REMOTE"), ...(consultantId ? [eq(s.applications.consultantId, consultantId)] : []))));
   // Clients who chose to sign at the office and whose signed copy isn't uploaded yet.
   const officeWaiting = (consultantId?: string) => n(db.select({ n: count() }).from(s.applications).where(and(eq(s.applications.status, "ACTIVE"), eq(s.applications.contractSignMode, "OFFICE"), ...(consultantId ? [eq(s.applications.consultantId, consultantId)] : []),
@@ -48,6 +50,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
       { href: "/staff/applications?check=1", label: "Documents to check", icon: "doc", count: check },
       { href: "/staff/available", label: "Available clients", icon: "users", count: avail },
       { href: "/staff/clients/new", label: "Register a client", icon: "plus" },
+      { href: "/staff/record-payment", label: "Record client payment", icon: "wallet", count: await myCorrections(user.id) },
       { href: "/staff/final-collection", label: "Final collection uploads", icon: "upload", count: await remoteFinal(user.id) },
       { href: "/staff/commissions", label: "My commissions", icon: "wallet" },
       { href: "/staff/contracts", label: "Manual contracts", icon: "doc", count: await officeWaiting(user.id) },
@@ -69,6 +72,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
       { href: "/staff", label: "Overview", icon: "grid" },
       { href: "/staff/applications", label: "Applications", icon: "file" },
       { href: "/staff/finance/verify", label: "Payments to verify", icon: "checkcircle", count: verify },
+      { href: "/staff/payment-approvals", label: "Pending payment approvals", icon: "checkcircle", count: await pendingApprovals() },
       { href: "/staff/finance/loans", label: "Loan requests", icon: "key", count: await pendingLoans() },
       { href: "/staff/finance", label: "Balances due", icon: "wallet", count: unpaid },
       { href: "/staff/finance?show=all", label: "All invoices", icon: "receipt" },
@@ -121,6 +125,8 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
     { href: "/staff/clients/new?existing=1", label: "Register existing client", icon: "upload" },
     { href: "/staff/enquiries", label: "Enquiries", icon: "msg", count: enq },
     { href: "/staff/finance/verify", label: "Payments to verify", icon: "checkcircle", count: verify },
+    { href: "/staff/payment-approvals", label: "Pending payment approvals", icon: "checkcircle", count: await pendingApprovals() },
+    { href: "/staff/record-payment", label: "Record client payment", icon: "wallet" },
     { href: "/staff/finance/loans", label: "Loan requests", icon: "key", count: await pendingLoans() },
     { href: "/staff/finance", label: "Invoices", icon: "receipt" },
     { href: "/staff/finance/fees", label: "Service fees", icon: "tag" },
@@ -132,6 +138,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
     { href: "/staff/commissions", label: "Commissions", icon: "wallet", count: await pendingCount() },
     { href: "/staff/accounting", label: "Accounting", icon: "chart", count: await pendingAdjustments() },
     { href: "/staff/cards", label: "Employee ID cards", icon: "user" },
+    { href: "/staff/visa-services", label: "Visa services", icon: "passport" },
     { href: "/staff/content", label: "Website content", icon: "layout" },
     { href: "/staff/users", label: "Staff and roles", icon: "users" },
     { href: "/staff/permissions", label: "Service permissions", icon: "key" },

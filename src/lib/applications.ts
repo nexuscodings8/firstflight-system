@@ -23,6 +23,8 @@ export const loadApplication = (id: string) =>
       visaEstimates: { orderBy: [desc(s.visaEstimates.createdAt)], with: { setBy: { columns: { name: true } } } },
       historicalPayments: { orderBy: [asc(s.historicalPayments.paidAt)] },
       loanRequests: { orderBy: [asc(s.loanRequests.createdAt)] },
+      visaCase: true,
+      visaForm: { with: { reviewedBy: { columns: { name: true } } } },
     },
   });
 

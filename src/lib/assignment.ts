@@ -4,6 +4,7 @@ import { db, schema as s } from "@/db";
 import { logActivity, notify } from "./activity";
 import { emailUser } from "./email";
 import { resolveNotices } from "./notices";
+import { issueVisaFormIfReady } from "./visa";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type App = { id: string; reference: string; clientId: string; consultantId: string | null; stage: string };
@@ -14,7 +15,10 @@ type App = { id: string; reference: string; clientId: string; consultantId: stri
  */
 export async function assignInTx(tx: Tx, app: App, consultant: { id: string; name: string }, by: { id: string; name: string }, kind: "ASSIGNED" | "REASSIGNED" | "REQUEST_APPROVED" | "SELF_ASSIGNED", reason?: string | null) {
   const nextStage = app.stage === "SUBMITTED" ? "ELIGIBILITY_REVIEW" : app.stage;
-  await tx.update(s.applications).set({ consultantId: consultant.id, stage: nextStage as "ELIGIBILITY_REVIEW" }).where(eq(s.applications.id, app.id));
+  const [v] = await tx.select({ visaStage: s.applications.visaStage }).from(s.applications).where(eq(s.applications.id, app.id));
+  // Visa workflow: once a consultant is assigned, the request moves on to the document check.
+  const visaNext = v?.visaStage === "REQUEST" ? "DOCUMENTS" : v?.visaStage ?? null;
+  await tx.update(s.applications).set({ consultantId: consultant.id, stage: nextStage as "ELIGIBILITY_REVIEW", visaStage: visaNext }).where(eq(s.applications.id, app.id));
   await tx.insert(s.assignmentHistory).values({ applicationId: app.id, fromConsultantId: app.consultantId, toConsultantId: consultant.id, kind, reason: reason ?? null, changedById: by.id });
   await tx.update(s.assignmentRequests).set({ status: "REJECTED", note: `Assigned to ${consultant.name}`, decidedById: by.id, decidedAt: new Date() })
     .where(and(eq(s.assignmentRequests.applicationId, app.id), eq(s.assignmentRequests.status, "PENDING"), ne(s.assignmentRequests.consultantId, consultant.id)));
@@ -27,6 +31,10 @@ export async function assignInTx(tx: Tx, app: App, consultant: { id: string; nam
   // The "you will be assigned soon" notice and every "new client available" notice for this client are now
   // out of date: resolve them in the same transaction, so nobody sees them again.
   await resolveNotices(tx, { kinds: ["AWAITING_ASSIGNMENT", "NEW_CLIENT_AVAILABLE"], applicationId: app.id });
+  if (v?.visaStage === "REQUEST") {
+    await logActivity(tx, { actorId: by.id, action: "visa.stage", entityType: "application", entityId: app.id, applicationId: app.id, summary: `${app.reference} moved to Documents checked (consultant assigned)`, changes: { visaStage: ["REQUEST", "DOCUMENTS"] } });
+    await issueVisaFormIfReady(tx, app.id, null); // nothing required, or everything already valid
+  }
   await notify(tx, { userId: app.clientId, title: app.consultantId ? "Your consultant changed" : "Consultant assigned", body: `${consultant.name} has been assigned to your application ${app.reference}. You can see their contact details in your portal.`, link: `/portal/applications/${app.id}#consultant`, section: "assignment", applicationId: app.id, kind: "ASSIGNED" });
 }
 

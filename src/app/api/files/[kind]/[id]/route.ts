@@ -28,7 +28,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string; i
   }
   if (kind === "submission") {
     const x = await db.query.paymentSubmissions.findFirst({ where: eq(s.paymentSubmissions.id, id), with: { application: appCols } });
-    const ok = x && (user.role === "FINANCE" || user.role === "ADMIN" || (user.role === "CLIENT" && x.application.clientId === user.id));
+    const ok = x && (user.role === "FINANCE" || user.role === "ADMIN" || (user.role === "CLIENT" && x.application.clientId === user.id) || (user.role === "CONSULTANT" && (x.submittedById === user.id || x.application.consultantId === user.id)));
     if (!ok) return nf;
     const loan = url.searchParams.get("doc") === "loan";
     const key = loan ? x.loanDocKey : x.proofKey, name = loan ? x.loanDocName : x.proofName;
@@ -66,6 +66,20 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string; i
     if (f.kind === "PAYMENT_EVIDENCE" && user.role !== "FINANCE" && user.role !== "ADMIN") return nf;
     if (f.kind === "FINAL_DOC" && user.role === "CLIENT" && f.status === "UPLOADED") return nf; // not shared yet
     return fileResponse(f.storageKey, f.fileName, f.mimeType, inline);
+  }
+  if (kind === "visa-form" || kind === "visa-template") {
+    // A client's visa form attachments and the official form sent with it: the client, their consultant, Finance and administrators.
+    const r = await db.query.visaFormResponses.findFirst({ where: eq(s.visaFormResponses.id, id), with: { application: appCols } });
+    if (!r || !(canViewApplication(user, r.application) || user.role === "FINANCE")) return nf;
+    if (kind === "visa-template") return r.templateKey ? fileResponse(r.templateKey, r.templateName ?? "visa-form.pdf", r.templateMime ?? mimeOf(r.templateName ?? "x.pdf"), inline) : nf;
+    const f = r.files[url.searchParams.get("f") ?? ""];
+    return f ? fileResponse(f.key, f.name, f.mime, inline) : nf;
+  }
+  if (kind === "visa-form-file") {
+    // The official form uploaded with a visa form template (staff only; clients get it with their own form).
+    const f = await db.query.visaForms.findFirst({ where: eq(s.visaForms.id, id) });
+    if (!f?.templateKey || user.role === "CLIENT") return nf;
+    return fileResponse(f.templateKey, f.templateName ?? "visa-form.pdf", f.templateMime ?? mimeOf(f.templateName ?? "x.pdf"), inline);
   }
   if (kind === "loan") {
     const l = await db.query.loanRequests.findFirst({ where: eq(s.loanRequests.id, id), with: { application: appCols } });
