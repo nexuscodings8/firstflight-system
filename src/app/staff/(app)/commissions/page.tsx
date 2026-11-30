@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { date, money, SERVICE_LABEL } from "@/lib/format";
+import { date, SERVICE_LABEL } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL } from "@/lib/finance";
 import { fromC, STATUS_LABEL, summarize, rwf } from "@/lib/commission-calc";
 import { getCommissionRate } from "@/lib/commissions";
