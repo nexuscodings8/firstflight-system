@@ -339,3 +339,13 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await a.close();
   });
 });
+
+test("the sidebar shows Commissions once for Finance and for Admin, and My commissions for consultants", async ({ browser }) => {
+  for (const [email, name] of [["finance@firstflight.test", "Commissions"], ["admin@firstflight.test", "Commissions"], ["consultant@firstflight.test", "My commissions"]] as const) {
+    const s = await as(browser, email);
+    const nav = s.page.getByRole("navigation", { name: "Sections" });
+    await expect(nav.getByRole("link", { name: new RegExp(`^${name}( \\d+)?`) })).toHaveCount(1);
+    await expect(nav.getByRole("link", { name: /commission/i })).toHaveCount(email.startsWith("finance") ? 2 : 1); // Finance also has Commission reports
+    await s.close();
+  }
+});
