@@ -69,6 +69,10 @@ test.describe.serial("visa services: from the requirements to a real visa applic
     await expect(page.getByLabel("Choose a file for Valid passport", { exact: true })).toBeVisible();
     await page.goto("/portal/applications");
     await expect(page.getByText(app.reference).first()).toBeVisible();
+    // The redirect is relative, so behind a proxy the browser stays on the public site address.
+    const head = await page.request.get("/apply/start?visa=none&dest=GB&purpose=tourist", { maxRedirects: 0 });
+    expect(head.status()).toBe(303);
+    expect(head.headers()["location"]).toMatch(/^\/portal\/applications\//);
     // Repeating the continuation or refreshing never creates a second application.
     await page.goto("/apply/start?visa=none&dest=GB&purpose=tourist");
     await expect(page.getByText("You already have an application in progress, so we opened it for you.")).toBeVisible();
@@ -130,7 +134,10 @@ test.describe.serial("visa services: from the requirements to a real visa applic
     await page.getByRole("link", { name: "Apply for This Visa" }).click();
     await page.waitForURL(/\/register\?next=/);
     await page.getByRole("main").getByRole("link", { name: "Sign in", exact: true }).click();
+    await page.waitForURL(/\/login\?next=/);
+    await expect(page.getByRole("heading", { name: "Client sign in" })).toBeVisible();
     await page.getByLabel("Email").fill(existing.email);
+    await expect(page.getByLabel("Email")).toHaveValue(existing.email);
     await page.getByLabel("Password", { exact: true }).fill(existing.password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("status").filter({ hasText: /Application FF-VP-\d{4}-\d{4} submitted/ })).toBeVisible({ timeout: 20_000 });
