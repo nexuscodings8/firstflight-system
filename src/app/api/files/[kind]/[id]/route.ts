@@ -15,6 +15,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string; i
   const nf = new Response("Not found", { status: 404 });
   const appCols = { columns: { id: true, clientId: true, consultantId: true, service: true } } as const;
 
+  if (kind === "staff-photo") {
+    // Employee card photos: staff only (a client never sees staff records).
+    const u = await db.query.users.findFirst({ where: eq(s.users.id, id), columns: { photoKey: true, photoName: true, photoMime: true } });
+    if (user.role === "CLIENT" || !u?.photoKey) return nf;
+    return fileResponse(u.photoKey, u.photoName ?? "photo.jpg", u.photoMime ?? "image/jpeg", true);
+  }
+  if (kind === "expense-receipt") {
+    const e = await db.query.expenses.findFirst({ where: eq(s.expenses.id, id) });
+    if (!(user.role === "FINANCE" || user.role === "ADMIN") || !e?.receiptKey) return nf;
+    return fileResponse(e.receiptKey, e.receiptName ?? "receipt.pdf", e.receiptMime ?? mimeOf(e.receiptName ?? "x.pdf"), inline);
+  }
   if (kind === "submission") {
     const x = await db.query.paymentSubmissions.findFirst({ where: eq(s.paymentSubmissions.id, id), with: { application: appCols } });
     const ok = x && (user.role === "FINANCE" || user.role === "ADMIN" || (user.role === "CLIENT" && x.application.clientId === user.id));

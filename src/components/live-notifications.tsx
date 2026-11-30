@@ -35,7 +35,7 @@ export function LiveNotifications({ since }: { since: number }) {
     return () => clearTimeout(t);
   }, [items]);
   return (
-    <div aria-live="polite" className="pointer-events-none fixed right-4 top-4 z-50 grid w-[min(24rem,calc(100vw-2rem))] gap-2">
+    <div aria-live="polite" className="no-print pointer-events-none fixed right-4 top-4 z-50 grid w-[min(24rem,calc(100vw-2rem))] gap-2">
       {items.map((n) => (
         <div key={n.id} role="status" data-testid="live-notice" className="pointer-events-auto rounded-xl border border-brand/20 bg-white p-3 text-sm shadow-lg">
           <div className="flex items-start justify-between gap-2">

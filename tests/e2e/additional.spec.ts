@@ -335,6 +335,12 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     expect((await other.page.request.get(receipt!)).status()).toBe(404);
     await f.page.goto("/staff/finance/report");
     await expect(f.page.getByText(`RFA-${stamp}, RFB-${stamp}`)).toBeVisible();
+    // Each refund payment is in the books (refunds to clients up, mobile money down).
+    const rf = (await row.textContent())!.match(/RF-\d{4}-\d{4}/)![0];
+    await f.page.goto(`/staff/accounting/journal?currency=USD&source=REFUND_PAYOUT&q=${rf}&from=2020-01-01`);
+    await expect(f.page.getByTestId("journal-entry")).toHaveCount(2);
+    await expect(f.page.getByTestId("journal-entry").first()).toContainText("Refunds to clients");
+    await expect(f.page.getByTestId("journal-totals")).toContainText("debits 400.00 USD");
 
     await a.page.goto("/staff/activity?q=" + encodeURIComponent(reference));
     await expect(a.page.getByText(/approved RF-\d{4}-\d{4} \(FF-SA-\d{4}-\d{4}\) for payment: paid \$450, deductions \$50/).first()).toBeVisible();

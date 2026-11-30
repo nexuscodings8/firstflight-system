@@ -57,6 +57,13 @@
       "when": 1796017742503,
       "tag": "0007_commissions_employees",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796023538744,
+      "tag": "0008_accounting_cards",
+      "breakpoints": true
     }
   ]
 }

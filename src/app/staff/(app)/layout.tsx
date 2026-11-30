@@ -28,6 +28,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
   // Clients who chose to sign at the office and whose signed copy isn't uploaded yet.
   const officeWaiting = (consultantId?: string) => n(db.select({ n: count() }).from(s.applications).where(and(eq(s.applications.status, "ACTIVE"), eq(s.applications.contractSignMode, "OFFICE"), ...(consultantId ? [eq(s.applications.consultantId, consultantId)] : []),
     sql`not exists (select 1 from contracts c where c.application_id = ${s.applications.id} and c.kind = 'CONTRACT' and c.superseded_at is null)`)));
+  const pendingAdjustments = () => n(db.select({ n: count() }).from(s.accountingAdjustments).where(eq(s.accountingAdjustments.status, "PENDING")));
   const pendingLoans = () => n(db.select({ n: count() }).from(s.loanRequests).where(eq(s.loanRequests.status, "PENDING_REVIEW")));
   if (user.role === "CONSULTANT") {
     const mine = and(eq(s.applications.consultantId, user.id), inArray(s.applications.status, ["ACTIVE", "ON_HOLD"]));
@@ -77,7 +78,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
       { href: "/staff/amendments", label: "Amendments", icon: "amend", count: amendFin },
       { href: "/staff/finance/report", label: "Monthly reports", icon: "chart" },
       { href: "/staff/commissions", label: "Commissions", icon: "wallet", count: await pendingCount() },
-      { href: "/staff/commissions/report", label: "Commission reports", icon: "chart" },
+      { href: "/staff/accounting", label: "Accounting", icon: "chart", count: await pendingAdjustments() },
       { href: "/staff/settings?tab=refunds", label: "Refund rules", icon: "key" },
       msgs,
       notes,
@@ -130,6 +131,8 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
     { href: "/staff/amendments", label: "Amendments", icon: "amend", count: amendAdmin },
     { href: "/staff/finance/report", label: "Monthly reports", icon: "chart" },
     { href: "/staff/commissions", label: "Commissions", icon: "wallet", count: await pendingCount() },
+    { href: "/staff/accounting", label: "Accounting", icon: "chart", count: await pendingAdjustments() },
+    { href: "/staff/cards", label: "Employee ID cards", icon: "user" },
     { href: "/staff/content", label: "Website content", icon: "layout" },
     { href: "/staff/users", label: "Staff and roles", icon: "users" },
     { href: "/staff/permissions", label: "Service permissions", icon: "key" },

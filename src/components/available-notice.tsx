@@ -8,7 +8,7 @@ export async function AvailableNotice({ services }: { services: string[] | null 
   const n = await availableCount(services);
   if (!n) return null;
   return (
-    <p role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-gold bg-gold/10 px-4 py-3 text-sm font-semibold" data-testid="available-notice">
+    <p role="status" className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-gold bg-gold/10 px-4 py-3 text-sm font-semibold" data-testid="available-notice">
       <span><span data-testid="available-count">{n}</span> client{n === 1 ? " is" : "s are"} waiting for a consultant in your services.</span>
       <Link href="/staff/available" className="btn-primary btn-sm">Open Available clients</Link>
     </p>

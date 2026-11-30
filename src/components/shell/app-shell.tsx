@@ -31,7 +31,7 @@ export function AppShell({ subtitle, roleLabel, name, home, items, children, emp
           </div>
         </div>
       </header>
-      <div className="lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+      <div className="lg:grid lg:grid-cols-[248px_minmax(0,1fr)] print:block">
         <Suspense fallback={<div className="bg-[#0d2a66] lg:min-h-screen" />}><SideNav items={items} name={name} roleLabel={roleLabel} /></Suspense>
         <div className="min-w-0">
           <div id="content" className="px-4 pb-14 pt-6 sm:px-[max(2rem,3vw)]">{children}</div>
@@ -63,7 +63,7 @@ export const KpiRow = ({ children }: { children: React.ReactNode }) => <div clas
 async function ShellFooter() {
   const office = await getOfficeSafe();
   return (
-    <footer className="border-t border-line px-4 py-4 text-sm muted sm:px-[max(2rem,3vw)]" data-testid="shell-location">
+    <footer className="no-print border-t border-line px-4 py-4 text-sm muted sm:px-[max(2rem,3vw)]" data-testid="shell-location">
       <span className="font-semibold text-ink">Location:</span> {office.address}{office.hours ? ` · ${office.hours}` : ""} · <a className="font-semibold text-brand underline" href={office.mapsUrl} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
     </footer>
   );

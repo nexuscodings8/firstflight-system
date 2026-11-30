@@ -305,6 +305,12 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await expect(hist.last()).toContainText("Balance after: 25,000 RWF");
     await expect(n.page.getByRole("region", { name: "Adjustments" })).toContainText("Advance already received in cash");
 
+    // Both payments are in the books as commission expense.
+    await f.page.goto(`/staff/accounting/journal?currency=RWF&source=COMMISSION_PAYMENT&q=${encodeURIComponent(cons.name)}&from=2020-01-01`);
+    await expect(f.page.getByTestId("journal-entry")).toHaveCount(2);
+    await expect(f.page.getByTestId("journal-totals")).toContainText("debits 35,000.00 RWF");
+    await expect(f.page.getByTestId("journal-entry").first()).toContainText("Consultant commissions");
+
     // Report and audit.
     await f.page.goto("/staff/commissions/report");
     const rr = f.page.getByTestId("report-row").filter({ hasText: consEmp });
@@ -345,7 +351,7 @@ test("the sidebar shows Commissions once for Finance and for Admin, and My commi
     const s = await as(browser, email);
     const nav = s.page.getByRole("navigation", { name: "Sections" });
     await expect(nav.getByRole("link", { name: new RegExp(`^${name}( \\d+)?`) })).toHaveCount(1);
-    await expect(nav.getByRole("link", { name: /commission/i })).toHaveCount(email.startsWith("finance") ? 2 : 1); // Finance also has Commission reports
+    await expect(nav.getByRole("link", { name: /commission/i })).toHaveCount(1); // reports open from the Commissions page
     await s.close();
   }
 });

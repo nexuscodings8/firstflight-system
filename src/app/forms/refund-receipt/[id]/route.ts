@@ -18,9 +18,9 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
   await p.text("Refund confirmation", { size: 14, bold: true, gap: 6 });
   await p.pairs([["Confirmation", r.receiptNumber], ["Refund request", r.reference], ["Application", r.application.reference], ["Client", `${r.client.name} (${r.client.email})`], ["Completed", r.paidAt ? date(r.paidAt) : "-"]]);
   await p.text("Amount", { bold: true, gap: 4 });
-  await p.table(["Item", "Amount"], [["Total of approved payments", money(r.amountPaid, c)], ...(r.deductions ?? []).map((d) => [`Deduction: ${d.reason}`, `- ${money(d.amount, c)}`]), ["Total deductions", `- ${money(r.totalDeductions ?? "0", c)}`], ["Refunded", money(r.finalAmount, c)]], [360, 140]);
+  await p.table(["Item", "Amount"], [["Total of approved payments", money(r.amountPaid, c)], ...(r.deductions ?? []).map((d) => [`Deduction: ${d.reason}`, `- ${money(d.amount, c)}`]), ["Total deductions", `- ${money(r.totalDeductions ?? "0", c)}`], ["Refunded", money(r.finalAmount, c)]], [0.72, 0.28]);
   await p.text("Payments made", { bold: true, gap: 4 });
-  await p.table(["Date", "Method", "Reference", "Amount"], (r.paymentSchedule ?? []).map((x) => [x.paidAt ?? "-", x.method ? PAYMENT_METHOD_LABEL[x.method as keyof typeof PAYMENT_METHOD_LABEL] ?? x.method : "-", x.reference ?? "-", money(x.amount, c)]), [90, 120, 170, 120]);
+  await p.table(["Date", "Method", "Reference", "Amount"], (r.paymentSchedule ?? []).map((x) => [x.paidAt ?? "-", x.method ? PAYMENT_METHOD_LABEL[x.method as keyof typeof PAYMENT_METHOD_LABEL] ?? x.method : "-", x.reference ?? "-", money(x.amount, c)]), [0.18, 0.24, 0.34, 0.24]);
   await p.text("This confirms that FIRST FLIGHT BEST TRAVEL SOLUTION LTD has paid the refund above.", { size: 9, color: "muted" });
   return pdfResponse(await p.bytes(), `${r.receiptNumber}.pdf`);
 }

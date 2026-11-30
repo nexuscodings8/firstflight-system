@@ -2,6 +2,7 @@
 // Commission management (Finance and administrators): verify, approve, correct, cancel, adjust, pay, set the rate.
 // Consultants can only read their own commissions: none of these accept a consultant. Every change is audited.
 import { revalidatePath } from "next/cache";
+import { postCommissionPayment } from "@/lib/accounting/post";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -165,6 +166,7 @@ export async function recordCommissionPayment(_: CState, fd: FormData): Promise<
       await tx.update(s.commissions).set({ paidAmount: fromC(paid), status: paid === cents(r.amount) ? "PAID" : "PARTIALLY_PAID" }).where(eq(s.commissions.id, r.id));
       refs.push(r.reference);
     }
+    await postCommissionPayment(tx, p.id); // into the books: commission expense up, the paying account down
     await logActivity(tx, { actorId: user.id, action: "commission.paid", entityType: "commission_payment", entityId: p.id, summary: `${user.name} recorded commission payment ${reference} of ${rwf(fromC(c))} to ${k.name} on ${paidOn}${paymentReference ? ` (${paymentReference})` : ""} for ${refs.join(", ")}; outstanding balance ${rwf(fromC(before.outstanding))} → ${rwf(fromC(balanceAfter))}` });
     const body = `Your commission payment of ${rwf(fromC(c))} has been recorded successfully. Your outstanding commission balance has been updated. Paid on ${paidOn}${paymentReference ? `, reference ${paymentReference}` : ""}, for ${refs.join(", ")}. Outstanding balance now: ${rwf(fromC(balanceAfter))}.`;
     await notify(tx, { userId: k.id, title: "Commission payment recorded", body, link: "/staff/commissions#payments", section: "commissions" });

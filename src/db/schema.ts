@@ -39,6 +39,8 @@ export const users = pgTable("users", {
   active: boolean("active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false), // set for temporary passwords
   employeeNumber: text("employee_number").unique(), // staff and admin only: FF-EMP-0001…, generated, never changes
+  jobTitle: text("job_title"), department: text("department"), joinedOn: timestamp("joined_on", { withTimezone: true }), // staff card details (set by an admin)
+  photoKey: text("photo_key"), photoName: text("photo_name"), photoMime: text("photo_mime"),
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -955,4 +957,141 @@ export const commissionPaymentsRelations = relations(commissionPayments, ({ one,
 export const commissionAllocationsRelations = relations(commissionAllocations, ({ one }) => ({
   payment: one(commissionPayments, { fields: [commissionAllocations.paymentId], references: [commissionPayments.id] }),
   commission: one(commissions, { fields: [commissionAllocations.commissionId], references: [commissions.id] }),
+}));
+
+// ---------- employee identification cards ----------
+// One card per staff account (created by the database with the employee number). It shows the live profile;
+// reissuing updates the issue date and version, so a printed card can be told apart from a newer one.
+export const employeeCards = pgTable("employee_cards", {
+  id: id(),
+  userId: text("user_id").notNull().unique().references(() => users.id),
+  version: integer("version").notNull().default(1),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  issuedById: text("issued_by_id").references(() => users.id),
+  createdAt: created(),
+});
+export const employeeCardsRelations = relations(employeeCards, ({ one }) => ({
+  user: one(users, { fields: [employeeCards.userId], references: [users.id], relationName: "cardUser" }),
+  issuedBy: one(users, { fields: [employeeCards.issuedById], references: [users.id], relationName: "cardIssuer" }),
+}));
+
+// ---------- accounting (double entry) ----------
+// Chart of accounts. Journal entries are created by verified business events (payments, refund payouts,
+// commission payments, expenses) or by approved adjustments, never typed in freely. Posted entries and lines
+// can't be changed or deleted (database triggers); a correction is a new, approved reversal/adjustment entry.
+export const accountType = pgEnum("account_type", ["ASSET", "LIABILITY", "EQUITY", "INCOME", "EXPENSE"]);
+export const ledgerAccounts = pgTable("ledger_accounts", {
+  id: id(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  type: accountType("type").notNull(),
+  contra: boolean("contra").notNull().default(false), // e.g. refunds: an income account with a debit balance
+  cash: boolean("cash").notNull().default(false), // counts as cash for the cash flow statement
+  active: boolean("active").notNull().default(true),
+  createdAt: created(),
+});
+
+export const journalEntries = pgTable("journal_entries", {
+  id: id(),
+  number: text("number").notNull().unique(), // JE-YYYY-NNNN
+  entryDate: timestamp("entry_date", { withTimezone: true }).notNull(),
+  description: text("description").notNull(),
+  currency: text("currency").notNull(),
+  sourceType: text("source_type").notNull(), // CLIENT_PAYMENT | REFUND_PAYOUT | COMMISSION_PAYMENT | EXPENSE | ADJUSTMENT
+  sourceId: text("source_id").notNull(),
+  sourceRef: text("source_ref"), // receipt, refund, payment or adjustment reference shown to people
+  applicationId: text("application_id").references(() => applications.id),
+  clientId: text("client_id").references(() => users.id),
+  invoiceId: text("invoice_id").references(() => invoices.id),
+  recordedById: text("recorded_by_id").references(() => users.id), // the person whose action posted it
+  process: text("process").notNull(), // what posted it, in words
+  reversesId: text("reverses_id"), // a reversal entry points to the entry it reverses
+  reversedById: text("reversed_by_id"), // set once, when an approved reversal is posted
+  createdAt: created(),
+}, (t) => [uniqueIndex("journal_one_per_source").on(t.sourceType, t.sourceId), index("journal_date_idx").on(t.entryDate)]);
+
+export const journalLines = pgTable("journal_lines", {
+  id: id(),
+  entryId: text("entry_id").notNull().references(() => journalEntries.id),
+  accountId: text("account_id").notNull().references(() => ledgerAccounts.id),
+  debit: numeric("debit", { precision: 14, scale: 2 }).notNull().default("0"),
+  credit: numeric("credit", { precision: 14, scale: 2 }).notNull().default("0"),
+  memo: text("memo"),
+}, (t) => [index("journal_lines_entry_idx").on(t.entryId), index("journal_lines_account_idx").on(t.accountId)]);
+
+export const expenses = pgTable("expenses", {
+  id: id(),
+  reference: text("reference").notNull().unique(), // EX-YYYY-NNNN
+  spentOn: timestamp("spent_on", { withTimezone: true }).notNull(),
+  accountId: text("account_id").notNull().references(() => ledgerAccounts.id), // expense account
+  paidFromId: text("paid_from_id").notNull().references(() => ledgerAccounts.id), // cash, bank or mobile money
+  description: text("description").notNull(),
+  supplier: text("supplier"),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: text("currency").notNull(),
+  paymentReference: text("payment_reference"),
+  receiptKey: text("receipt_key"), receiptName: text("receipt_name"), receiptMime: text("receipt_mime"),
+  recordedById: text("recorded_by_id").notNull().references(() => users.id),
+  createdAt: created(),
+});
+
+// Control and adjustment records: proposed by one authorised person, approved by another, then posted.
+export const accountingAdjustments = pgTable("accounting_adjustments", {
+  id: id(),
+  reference: text("reference").notNull().unique(), // ADJ-YYYY-NNNN
+  kind: text("kind").notNull(), // CORRECTION | RECONCILIATION | REVERSAL | OTHER
+  entryDate: timestamp("entry_date", { withTimezone: true }).notNull(),
+  description: text("description").notNull(),
+  reason: text("reason").notNull(),
+  currency: text("currency").notNull(),
+  lines: jsonb("lines").$type<{ accountId: string; debit: string; credit: string; memo?: string }[]>().notNull(),
+  relatedEntryId: text("related_entry_id").references(() => journalEntries.id), // the entry corrected or reversed
+  status: text("status").notNull(), // PENDING | APPROVED | REJECTED
+  initiatedById: text("initiated_by_id").notNull().references(() => users.id),
+  decidedById: text("decided_by_id").references(() => users.id),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decisionNote: text("decision_note"),
+  journalEntryId: text("journal_entry_id").references(() => journalEntries.id), // the posted entry, once approved
+  createdAt: created(),
+});
+
+export const reconciliations = pgTable("reconciliations", {
+  id: id(),
+  accountId: text("account_id").notNull().references(() => ledgerAccounts.id),
+  currency: text("currency").notNull(),
+  asOf: timestamp("as_of", { withTimezone: true }).notNull(),
+  statementBalance: numeric("statement_balance", { precision: 14, scale: 2 }).notNull(),
+  systemBalance: numeric("system_balance", { precision: 14, scale: 2 }).notNull(),
+  difference: numeric("difference", { precision: 14, scale: 2 }).notNull(),
+  note: text("note"),
+  adjustmentId: text("adjustment_id").references(() => accountingAdjustments.id),
+  createdById: text("created_by_id").notNull().references(() => users.id),
+  createdAt: created(),
+});
+
+export const journalEntriesRelations = relations(journalEntries, ({ one, many }) => ({
+  lines: many(journalLines),
+  recordedBy: one(users, { fields: [journalEntries.recordedById], references: [users.id], relationName: "journalRecorder" }),
+  client: one(users, { fields: [journalEntries.clientId], references: [users.id], relationName: "journalClient" }),
+  application: one(applications, { fields: [journalEntries.applicationId], references: [applications.id] }),
+}));
+export const journalLinesRelations = relations(journalLines, ({ one }) => ({
+  entry: one(journalEntries, { fields: [journalLines.entryId], references: [journalEntries.id] }),
+  account: one(ledgerAccounts, { fields: [journalLines.accountId], references: [ledgerAccounts.id] }),
+}));
+export const expensesRelations = relations(expenses, ({ one }) => ({
+  account: one(ledgerAccounts, { fields: [expenses.accountId], references: [ledgerAccounts.id], relationName: "expenseAccount" }),
+  paidFrom: one(ledgerAccounts, { fields: [expenses.paidFromId], references: [ledgerAccounts.id], relationName: "expensePaidFrom" }),
+  recordedBy: one(users, { fields: [expenses.recordedById], references: [users.id], relationName: "expenseRecorder" }),
+}));
+export const accountingAdjustmentsRelations = relations(accountingAdjustments, ({ one }) => ({
+  initiatedBy: one(users, { fields: [accountingAdjustments.initiatedById], references: [users.id], relationName: "adjInitiator" }),
+  decidedBy: one(users, { fields: [accountingAdjustments.decidedById], references: [users.id], relationName: "adjDecider" }),
+  journalEntry: one(journalEntries, { fields: [accountingAdjustments.journalEntryId], references: [journalEntries.id], relationName: "adjEntry" }),
+  relatedEntry: one(journalEntries, { fields: [accountingAdjustments.relatedEntryId], references: [journalEntries.id], relationName: "adjRelated" }),
+}));
+export const reconciliationsRelations = relations(reconciliations, ({ one }) => ({
+  account: one(ledgerAccounts, { fields: [reconciliations.accountId], references: [ledgerAccounts.id] }),
+  createdBy: one(users, { fields: [reconciliations.createdById], references: [users.id], relationName: "reconCreator" }),
+  adjustment: one(accountingAdjustments, { fields: [reconciliations.adjustmentId], references: [accountingAdjustments.id] }),
 }));

@@ -14,13 +14,15 @@
     "test:e2e": "playwright test",
     "db:ensure": "tsx scripts/ensure-database.ts",
     "db:seed-if-empty": "tsx scripts/seed-if-empty.ts",
-    "render-build": "npm run db:ensure && npm run db:migrate && npm run db:seed-if-empty && next build"
+    "render-build": "npm run db:ensure && npm run db:migrate && npm run db:seed-if-empty && npm run db:ledger-sync && next build",
+    "db:ledger-sync": "tsx scripts/ledger-sync.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
     "bcryptjs": "^3.0.3",
     "country-state-city": "^3.2.1",
     "drizzle-orm": "^0.45.4",
+    "exceljs": "^4.4.0",
     "next": "16.4.6",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",

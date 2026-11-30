@@ -1,4 +1,5 @@
 import "server-only";
+import { postClientPayment } from "./accounting/post";
 import { eq, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { logActivity, notify } from "./activity";
@@ -32,6 +33,8 @@ export async function approvePaymentTx(tx: Tx, p: {
   if (dupe) throw Object.assign(new Error("dupe"), { code: "23505" });
   const receiptNumber = await nextRef(tx, "RC");
   const [row] = await tx.insert(s.payments).values({ invoiceId: inv.id, amount: fromCents(p.cents), method: p.method, reference: p.reference, receiptNumber, paidAt: p.paidAt, note: p.note || null, loanFunded: !!p.loanFunded, loanProvider: p.loanFunded ? p.loanProvider ?? null : null, historical: !!p.historical, recordedById: p.actor.id }).returning();
+  // The verified payment goes into the books in the same transaction (one journal entry, never two).
+  await postClientPayment(tx, row.id);
   const status = statusAfterPayments(inv.status, Math.round(Number(inv.amount) * 100), before + p.cents);
   await tx.update(s.invoices).set({ status }).where(eq(s.invoices.id, inv.id));
   await logActivity(tx, { actorId: p.actor.id, action: "payment.approved", entityType: "payment", entityId: row.id, applicationId: inv.applicationId,

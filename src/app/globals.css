@@ -41,4 +41,6 @@
   body > header, body > footer, .no-print { display: none !important; }
   body { background: white; }
   .card { box-shadow: none; }
+  .employee-card, .employee-card * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #content { padding: 0 !important; }
 }

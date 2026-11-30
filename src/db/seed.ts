@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import * as s from "./schema";
+import { syncAll } from "../lib/accounting/post";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const db = drizzle(pool, { schema: s });
@@ -20,7 +21,8 @@ async function main() {
     jobs, job_categories, countries, continents, promotions, portfolio_entries, testimonials, news_posts, whatsapp_contacts,
     counters, email_log, refund_requests, amendment_requests, fee_rules, sessions, consultant_services, assignment_requests,
     assignment_history, account_tokens, settings, contract_templates, contracts, appointments, payment_submissions,
-    messages, conversation_members, conversations, case_files, historical_payments, loan_requests, commission_allocations, commission_payments, commissions, users restart identity cascade`);
+    messages, conversation_members, conversations, case_files, historical_payments, loan_requests, commission_allocations, commission_payments, commissions, journal_lines, journal_entries, expenses, reconciliations,
+    accounting_adjustments, employee_cards, users restart identity cascade`);
   await db.execute(sql`alter sequence employee_number_seq restart with 1`);
 
   // ---------- people ----------
@@ -220,4 +222,4 @@ async function main() {
   console.log("Seeded. Staff and demo accounts use SEED_PASSWORD:", [admin, consultant, consultant2, finance, content, client].map((u) => u.email).join(", "));
 }
 
-main().then(() => pool.end()).catch(async (e) => { console.error(e); await pool.end(); process.exit(1); });
+main().then(async () => { const n = await db.transaction((tx) => syncAll(tx)); console.log(`Books: ${n} journal entries posted for the sample payments.`); }).then(() => pool.end()).catch(async (e) => { console.error(e); await pool.end(); process.exit(1); });
