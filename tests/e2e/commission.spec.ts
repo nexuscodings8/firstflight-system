@@ -352,6 +352,13 @@ test("the sidebar shows Commissions once for Finance and for Admin, and My commi
     const nav = s.page.getByRole("navigation", { name: "Sections" });
     await expect(nav.getByRole("link", { name: new RegExp(`^${name}( \\d+)?`) })).toHaveCount(1);
     await expect(nav.getByRole("link", { name: /commission/i })).toHaveCount(1); // reports open from the Commissions page
+    if (email.startsWith("consultant")) {
+      // One entry for registering clients: the form itself offers "existing client served before the platform".
+      await expect(nav.getByRole("link", { name: "Register existing client" })).toHaveCount(0);
+      await nav.getByRole("link", { name: "Register a client" }).click();
+      await s.page.getByLabel(/An existing client served manually before the platform/).check();
+      await expect(s.page.getByLabel("Service being received")).toBeVisible();
+    }
     await s.close();
   }
 });

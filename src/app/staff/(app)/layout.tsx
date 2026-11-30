@@ -48,7 +48,6 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
       { href: "/staff/applications?check=1", label: "Documents to check", icon: "doc", count: check },
       { href: "/staff/available", label: "Available clients", icon: "users", count: avail },
       { href: "/staff/clients/new", label: "Register a client", icon: "plus" },
-      { href: "/staff/clients/new?existing=1", label: "Register existing client", icon: "upload" },
       { href: "/staff/final-collection", label: "Final collection uploads", icon: "upload", count: await remoteFinal(user.id) },
       { href: "/staff/commissions", label: "My commissions", icon: "wallet" },
       { href: "/staff/contracts", label: "Manual contracts", icon: "doc", count: await officeWaiting(user.id) },
