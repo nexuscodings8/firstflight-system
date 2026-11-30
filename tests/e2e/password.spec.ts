@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
 
 test("a user can change their password and sign in with the new one", async ({ page }) => {
-  await page.goto("/login");
+  await page.goto("/staff/login");
   await page.getByLabel("Email").fill("content@firstflight.test");
   await page.getByLabel("Password").fill(PW);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -21,7 +21,7 @@ test("a user can change their password and sign in with the new one", async ({ p
   await expect(page.getByRole("status")).toContainText("Password changed");
   await page.goto("/staff");
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.goto("/login");
+  await page.goto("/staff/login");
   await page.getByLabel("Email").fill("content@firstflight.test");
   await page.getByLabel("Password").fill("NewPass-2026-ok");
   await page.getByRole("button", { name: "Sign in" }).click();

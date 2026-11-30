@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { loginPath, notLogin } from "./portal";
 import path from "node:path";
 
 // Phase 2 staff workflows against the seeded demo application (FF-WA-<year>-0001, client Aline, consultant Sandrine).
@@ -8,11 +9,11 @@ const PDF = path.join(__dirname, "sample.pdf");
 const stamp = Date.now();
 
 async function signIn(page: Page, email: string, password = PW) {
-  await page.goto("/login");
+  await page.goto(loginPath(email));
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.waitForURL(notLogin);
 }
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();

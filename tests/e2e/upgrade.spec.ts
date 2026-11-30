@@ -1,4 +1,5 @@
 import path from "node:path";
+import { loginPath, notLogin } from "./portal";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 // Client management upgrade: consultant-created accounts, assignment requests, service permissions, payment
@@ -12,11 +13,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto("/login");
+  await page.goto(loginPath(email));
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.waitForURL(notLogin);
   return { page, close: () => ctx.close() };
 }
 const ok = (p: Page, t: string | RegExp) => expect(p.getByRole("status").filter({ hasText: t }).first()).toBeVisible();

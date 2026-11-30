@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { issueInvoice, recordPayment, voidInvoice } from "@/app/staff/finance/actions";
-import { removeFeePlan, startFromRule } from "@/app/staff/finance/fee-actions";
+import { issueInvoice, recordPayment, voidInvoice } from "@/app/staff/(app)/finance/actions";
+import { removeFeePlan, startFromRule } from "@/app/staff/(app)/finance/fee-actions";
 import { planConfirmed, type Condition, type FeePlan, type Installment } from "@/lib/fees";
 import { conditionOf, conditionText, loanAllowed } from "@/lib/schedule";
 import { ScheduleForm } from "./schedule-form";
@@ -11,7 +11,7 @@ import type { FullApplication } from "@/lib/applications";
 import { ActionForm } from "./action-form";
 import { PaymentSubmitForm } from "./payment-submit-form";
 import { LoanRequestForm } from "./loan-request-form";
-import { sendToClient } from "@/app/staff/finance/billing-actions";
+import { sendToClient } from "@/app/staff/(app)/finance/billing-actions";
 
 export const INVOICE_BADGE: Record<string, string> = {
   ISSUED: "bg-amber-50 text-amber-800", PARTIALLY_PAID: "bg-blue-50 text-brand", PAID: "bg-emerald-50 text-emerald-700", VOID: "bg-slate-100 text-slate-500", DRAFT: "bg-slate-100 text-slate-600",

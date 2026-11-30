@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
-import { createClientAccount } from "@/app/staff/clients/actions";
+import { createClientAccount } from "@/app/staff/(app)/clients/actions";
 
 type Opt = { value: string; label: string; service: string };
 
 const STAGE_CHOICES: [string, string][] = [["SUBMITTED", "Application submitted"], ["ELIGIBILITY_REVIEW", "Eligibility review"], ["INITIAL_PAYMENT", "Initial invoice issued"], ["DOCUMENT_SIGNING", "Payment approved, contract to sign"], ["PROCESSING", "Contract signed, processing"], ["GETTING_OFFER", "Getting offer"], ["VISA_PROCESSING", "Visa processing"], ["FINAL_COLLECTION", "Final collection"], ["COMPLETED", "Completed"]];
 const fileCls = "block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-mist file:px-3 file:py-2 file:font-semibold file:text-brand";
 
-export function ClientCreateForm({ listings, allListings, countries, consultants, existingDefault }: { listings: Opt[]; allListings: Opt[]; countries: { iso: string; name: string }[]; consultants: { id: string; name: string }[] | null; existingDefault: boolean }) {
+export function ClientCreateForm({ listings, allListings, countries, consultants, servingConsultants, meId, existingDefault }: { listings: Opt[]; allListings: Opt[]; countries: { iso: string; name: string }[]; consultants: { id: string; name: string }[] | null; servingConsultants: { id: string; name: string; active: boolean; employeeNumber: string | null }[]; meId: string; existingDefault: boolean }) {
   const [state, run, pending] = useActionState(createClientAccount, undefined);
   const [listing, setListing] = useState("");
   const [existing, setExisting] = useState(existingDefault);
@@ -48,6 +48,14 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
         <div><label className="label" htmlFor="c-nat">Passport country</label><select id="c-nat" name="nat" className="input" defaultValue="RW">{countries.map((c) => <option key={c.iso} value={c.iso}>{c.name}</option>)}</select></div>
         <div><label className="label" htmlFor="c-res">Country of residence</label><select id="c-res" name="res" className="input" defaultValue="RW">{countries.map((c) => <option key={c.iso} value={c.iso}>{c.name}</option>)}</select></div>
       </>}
+      {listing && <div className="sm:col-span-2" data-testid="served-by">
+        <label className="label" htmlFor="c-served">Consultant Who Served This Client{existing ? "" : " (optional)"}</label>
+        <select id="c-served" name="servedById" className="input" defaultValue="" required={existing}>
+          <option value="">{existing ? "Choose the consultant who served them…" : "Not decided yet: the consultant handling the application"}</option>
+          {servingConsultants.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === meId ? " (you)" : ""}{c.employeeNumber ? ` · ${c.employeeNumber}` : ""}{c.active ? "" : " (former consultant)"}</option>)}
+        </select>
+        <p className="mt-1 text-xs muted">They are credited with this client&apos;s commission when the service is completed. It isn&apos;t assumed to be the person registering the client.</p>
+      </div>}
       {consultants && <div><label className="label" htmlFor="c-cons">Responsible consultant (optional)</label><select id="c-cons" name="consultantId" className="input" defaultValue=""><option value="">Leave in Available clients</option>{consultants.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
       <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="linkExisting" className="mt-1" /> If this email already has a client account, add the application to that account and send them an access link (no duplicate account).</label>
       {existing && <>

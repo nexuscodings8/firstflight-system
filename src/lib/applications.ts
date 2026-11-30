@@ -10,6 +10,7 @@ export const loadApplication = (id: string) =>
     with: {
       client: { columns: { id: true, name: true, email: true, phone: true } },
       consultant: { columns: { id: true, name: true, email: true, phone: true } },
+      servedBy: { columns: { id: true, name: true, employeeNumber: true } },
       checklist: { orderBy: [asc(s.checklistItems.sortOrder)], with: { reviewedBy: { columns: { name: true } }, documents: { orderBy: [desc(s.documents.createdAt)] } } },
       updates: { orderBy: [desc(s.applicationUpdates.createdAt)], with: { author: { columns: { name: true, role: true } } } },
       invoices: { orderBy: [asc(s.invoices.createdAt)], with: { payments: { orderBy: [asc(s.payments.paidAt)] } } },

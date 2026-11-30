@@ -14,6 +14,8 @@ import { markNotificationsRead } from "./actions";
 export const metadata = { title: "Overview" };
 const n = (q: Promise<{ n: number }[]>) => q.then((r) => r[0]?.n ?? 0);
 const H1 = ({ children }: { children: React.ReactNode }) => <h1 className="text-[clamp(26px,3vw,36px)]">{children}</h1>;
+/** Shown on every staff dashboard: the signed-in person's employee number. */
+const Emp = ({ n }: { n: string | null }) => n ? <p className="-mt-3 text-sm" data-testid="dashboard-employee-number"><span className="muted">Employee Number:</span> <span className="font-mono font-bold text-brand">{n}</span></p> : null;
 
 async function Notes({ user }: { user: CurrentUser }) {
   const notes = await db.select().from(s.notifications).where(and(isNull(s.notifications.readAt), mineWhere(user))).orderBy(desc(s.notifications.createdAt)).limit(8);
@@ -89,6 +91,7 @@ export default async function Overview() {
     return (
       <div className="grid gap-5">
         <H1>Welcome, {first}</H1>
+        <Emp n={user.employeeNumber} />
         <KpiRow>
           <Kpi label="My active applications" value={apps.length} icon="file" href="/staff/applications" />
           <Kpi label="Eligibility queue" value={apps.filter((a) => a.stage === "ELIGIBILITY_REVIEW").length} icon="checkcircle" tone={1} href="/staff/applications?stage=ELIGIBILITY_REVIEW" />
@@ -113,6 +116,7 @@ export default async function Overview() {
     return (
       <div className="grid gap-5">
         <H1>Finance overview</H1>
+        <Emp n={user.employeeNumber} />
         <KpiRow>
           <Kpi label="Overdue invoices" value={overdue.length} icon="card" href="/staff/finance" />
           <Kpi label="Collected this month" value={[...collected].map(([c, v]) => money(fromCents(v), c)).join(" + ") || money(0, "USD")} icon="wallet" tone={1} href="/staff/finance/report" />
@@ -145,6 +149,7 @@ export default async function Overview() {
   return (
     <div className="grid gap-5">
       <H1>Welcome, {first}</H1>
+        <Emp n={user.employeeNumber} />
       {emailOff && <p className="rounded-2xl border border-gold/60 bg-gold/15 p-4 text-sm">Email notifications are not connected yet, so clients and staff see notifications only inside the system. See <Link className="font-semibold text-brand underline" href="/staff/launch">Launch checks</Link>.</p>}
       <KpiRow>
         <Kpi label="Awaiting assignment" value={unassigned.length} icon="users" href="/staff/applications?unassigned=1" />

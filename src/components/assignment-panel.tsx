@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
-import { decideRequest, directAssign, unassign } from "@/app/staff/assignment-actions";
+import { decideRequest, directAssign, unassign } from "@/app/staff/(app)/assignment-actions";
 import { dateTime } from "@/lib/format";
 import { ActionForm } from "./action-form";
 

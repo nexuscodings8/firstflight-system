@@ -11,6 +11,7 @@ import { availableCount } from "@/lib/create-application";
 import { AvailableNotice } from "@/components/available-notice";
 import { unreadCount } from "@/lib/notices";
 import { REFUND_STAFF_TODO } from "@/lib/refunds";
+import { pendingCount } from "@/lib/commissions";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavItem } from "@/components/shell/side-nav";
 
@@ -48,6 +49,7 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
       { href: "/staff/clients/new", label: "Register a client", icon: "plus" },
       { href: "/staff/clients/new?existing=1", label: "Register existing client", icon: "upload" },
       { href: "/staff/final-collection", label: "Final collection uploads", icon: "upload", count: await remoteFinal(user.id) },
+      { href: "/staff/commissions", label: "My commissions", icon: "wallet" },
       { href: "/staff/contracts", label: "Manual contracts", icon: "doc", count: await officeWaiting(user.id) },
       { href: "/staff/refunds", label: "Refund reviews", icon: "refund", count: refundsToReview },
       { href: "/staff/enquiries", label: "Enquiries", icon: "msg", count: enq },
@@ -74,6 +76,9 @@ async function sections(user: CurrentUser): Promise<NavItem[]> {
     { href: "/staff/refunds", label: "Refunds", icon: "refund", count: refunds },
       { href: "/staff/amendments", label: "Amendments", icon: "amend", count: amendFin },
       { href: "/staff/finance/report", label: "Monthly reports", icon: "chart" },
+    { href: "/staff/commissions", label: "Commissions", icon: "wallet", count: await pendingCount() },
+      { href: "/staff/commissions", label: "Commissions", icon: "wallet", count: await pendingCount() },
+      { href: "/staff/commissions/report", label: "Commission reports", icon: "chart" },
       { href: "/staff/settings?tab=refunds", label: "Refund rules", icon: "key" },
       msgs,
       notes,
@@ -141,7 +146,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const user = await requireUser(undefined, "/staff");
   if (!isStaff(user.role)) redirect("/portal");
   return (
-    <AppShell subtitle={`Staff dashboard · ${label(user.role)}`} roleLabel={label(user.role)} name={user.name} home={user.role === "CONTENT_MANAGER" ? "/staff/content" : "/staff"} items={await sections(user)}>
+    <AppShell subtitle={`Staff dashboard · ${label(user.role)}`} roleLabel={label(user.role)} employeeNumber={user.employeeNumber} name={user.name} home={user.role === "CONTENT_MANAGER" ? "/staff/content" : "/staff"} items={await sections(user)}>
       {user.role === "CONSULTANT" && <AvailableNotice services={user.services} />}
       {children}
     </AppShell>

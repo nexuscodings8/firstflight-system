@@ -1,4 +1,4 @@
-import { saveEntity } from "@/app/staff/content/actions";
+import { saveEntity } from "@/app/staff/(app)/content/actions";
 import { formValue, type Field, type Option } from "@/lib/content/fields";
 import type { Entity } from "@/lib/content/entities";
 import { ActionForm } from "../action-form";

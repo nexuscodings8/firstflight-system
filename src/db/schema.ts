@@ -38,6 +38,7 @@ export const users = pgTable("users", {
   role: role("role").notNull().default("CLIENT"),
   active: boolean("active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false), // set for temporary passwords
+  employeeNumber: text("employee_number").unique(), // staff and admin only: FF-EMP-0001…, generated, never changes
   createdAt: created(),
   updatedAt: updated(),
 });
@@ -186,6 +187,7 @@ export const applications = pgTable("applications", {
   service: serviceType("service").notNull(),
   clientId: text("client_id").notNull().references(() => users.id),
   consultantId: text("consultant_id").references(() => users.id),
+  servedById: text("served_by_id").references(() => users.id), // the consultant credited with serving the client (commission)
   jobId: text("job_id").references(() => jobs.id),
   programId: text("program_id").references(() => programs.id),
   visaGuidanceId: text("visa_guidance_id").references(() => visaGuidance.id),
@@ -769,6 +771,7 @@ export const requirementItemsRelations = relations(requirementItems, ({ one }) =
 export const applicationsRelations = relations(applications, ({ one, many }) => ({
   client: one(users, { fields: [applications.clientId], references: [users.id], relationName: "client" }),
   consultant: one(users, { fields: [applications.consultantId], references: [users.id], relationName: "consultant" }),
+  servedBy: one(users, { fields: [applications.servedById], references: [users.id], relationName: "servedBy" }),
   job: one(jobs, { fields: [applications.jobId], references: [jobs.id] }),
   program: one(programs, { fields: [applications.programId], references: [programs.id] }),
   visaGuidance: one(visaGuidance, { fields: [applications.visaGuidanceId], references: [visaGuidance.id] }),
@@ -882,4 +885,74 @@ export const loanRequestsRelations = relations(loanRequests, ({ one }) => ({
 export const messagesRelations = relations(messages, ({ one }) => ({
   conversation: one(conversations, { fields: [messages.conversationId], references: [conversations.id] }),
   author: one(users, { fields: [messages.authorId], references: [users.id] }),
+}));
+
+// ---------- consultant commissions ----------
+// One SERVICE commission per completed application (a partial unique index keeps it that way unless the earlier
+// one was cancelled). ADJUSTMENT rows are authorised additions (+) or deductions (−). Payments are allocated to
+// the records they settle, so every record knows how much of it is paid.
+export const commissions = pgTable("commissions", {
+  id: id(),
+  reference: text("reference").notNull().unique(),
+  kind: text("kind").notNull(), // SERVICE | ADJUSTMENT
+  consultantId: text("consultant_id").notNull().references(() => users.id),
+  clientId: text("client_id").references(() => users.id),
+  applicationId: text("application_id").references(() => applications.id),
+  service: serviceType("service"),
+  earnedOn: timestamp("earned_on", { withTimezone: true }).notNull(), // completion date (service) or adjustment date
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(), // signed for adjustments
+  currency: text("currency").notNull().default("RWF"),
+  status: text("status").notNull(), // PENDING | EARNED | APPROVED | PARTIALLY_PAID | PAID | ADJUSTED | CANCELLED
+  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  reason: text("reason"), // adjustments, corrections
+  relatedId: text("related_id"), // an adjustment may relate to a service commission
+  adjusted: boolean("adjusted").notNull().default(false), // amount or consultant corrected after creation
+  verifiedById: text("verified_by_id").references(() => users.id), verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  approvedById: text("approved_by_id").references(() => users.id), approvedAt: timestamp("approved_at", { withTimezone: true }),
+  cancelledById: text("cancelled_by_id").references(() => users.id), cancelledAt: timestamp("cancelled_at", { withTimezone: true }), cancelReason: text("cancel_reason"),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: created(),
+  updatedAt: updated(),
+}, (t) => [
+  index("commissions_consultant_idx").on(t.consultantId),
+  uniqueIndex("commissions_one_per_service").on(t.applicationId).where(sql`kind = 'SERVICE' and status <> 'CANCELLED'`),
+]);
+
+export const commissionPayments = pgTable("commission_payments", {
+  id: id(),
+  reference: text("reference").notNull().unique(), // CP-YYYY-NNNN
+  consultantId: text("consultant_id").notNull().references(() => users.id),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: text("currency").notNull().default("RWF"),
+  method: paymentMethod("method").notNull(),
+  paymentReference: text("payment_reference"), // bank or mobile money transaction reference
+  paidOn: timestamp("paid_on", { withTimezone: true }).notNull(),
+  note: text("note"),
+  balanceAfter: numeric("balance_after", { precision: 14, scale: 2 }).notNull(),
+  recordedById: text("recorded_by_id").notNull().references(() => users.id),
+  createdAt: created(),
+}, (t) => [index("commission_payments_consultant_idx").on(t.consultantId)]);
+
+export const commissionAllocations = pgTable("commission_allocations", {
+  id: id(),
+  paymentId: text("payment_id").notNull().references(() => commissionPayments.id),
+  commissionId: text("commission_id").notNull().references(() => commissions.id),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+}, (t) => [uniqueIndex("commission_allocations_unique").on(t.paymentId, t.commissionId)]);
+
+export const commissionsRelations = relations(commissions, ({ one, many }) => ({
+  consultant: one(users, { fields: [commissions.consultantId], references: [users.id], relationName: "commissionConsultant" }),
+  client: one(users, { fields: [commissions.clientId], references: [users.id], relationName: "commissionClient" }),
+  application: one(applications, { fields: [commissions.applicationId], references: [applications.id] }),
+  createdBy: one(users, { fields: [commissions.createdById], references: [users.id], relationName: "commissionCreatedBy" }),
+  allocations: many(commissionAllocations),
+}));
+export const commissionPaymentsRelations = relations(commissionPayments, ({ one, many }) => ({
+  consultant: one(users, { fields: [commissionPayments.consultantId], references: [users.id], relationName: "commissionPaymentConsultant" }),
+  recordedBy: one(users, { fields: [commissionPayments.recordedById], references: [users.id], relationName: "commissionPaymentRecorder" }),
+  allocations: many(commissionAllocations),
+}));
+export const commissionAllocationsRelations = relations(commissionAllocations, ({ one }) => ({
+  payment: one(commissionPayments, { fields: [commissionAllocations.paymentId], references: [commissionPayments.id] }),
+  commission: one(commissions, { fields: [commissionAllocations.commissionId], references: [commissions.id] }),
 }));

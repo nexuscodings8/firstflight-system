@@ -2,7 +2,7 @@
 // and the staff view (decide changes; refunds are decided on the Finance → Refunds page).
 import Link from "next/link";
 import { requestAmendment } from "@/app/portal/request-actions";
-import { decideAmendment } from "@/app/staff/finance/refund-actions";
+import { decideAmendment } from "@/app/staff/(app)/finance/refund-actions";
 import type { FullApplication } from "@/lib/applications";
 import { date, money } from "@/lib/format";
 import { AMENDMENT_KINDS, AMENDMENT_STATUS } from "@/lib/requests";

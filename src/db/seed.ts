@@ -20,7 +20,8 @@ async function main() {
     jobs, job_categories, countries, continents, promotions, portfolio_entries, testimonials, news_posts, whatsapp_contacts,
     counters, email_log, refund_requests, amendment_requests, fee_rules, sessions, consultant_services, assignment_requests,
     assignment_history, account_tokens, settings, contract_templates, contracts, appointments, payment_submissions,
-    messages, conversation_members, conversations, case_files, historical_payments, loan_requests, users restart identity cascade`);
+    messages, conversation_members, conversations, case_files, historical_payments, loan_requests, commission_allocations, commission_payments, commissions, users restart identity cascade`);
+  await db.execute(sql`alter sequence employee_number_seq restart with 1`);
 
   // ---------- people ----------
   const hash = await bcrypt.hash(pw, 12);

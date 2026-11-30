@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginPath, notLogin } from "./portal";
 import path from "node:path";
 
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
@@ -6,11 +7,11 @@ const stamp = Date.now();
 const client = { name: "Test Client", email: `client-${stamp}@example.test`, phone: "+250 788 000 999", password: "Str0ng-pass-123" };
 
 async function signIn(page: Page, email: string, password = PW) {
-  await page.goto("/login");
+  await page.goto(loginPath(email));
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.waitForURL(notLogin);
 }
 
 test.describe.serial("launch paths", () => {
@@ -33,7 +34,8 @@ test.describe.serial("launch paths", () => {
     await page.getByLabel("Full name").fill(client.name);
     await page.getByLabel("Email").fill(client.email);
     await page.getByLabel("Phone").fill(client.phone);
-    await page.getByLabel("Password").fill(client.password);
+    await page.getByLabel("Create Password").fill(client.password);
+    await page.getByLabel("Confirm Password").fill(client.password);
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Care assistant, elderly care");
     await expect(page.getByText("Police clearance certificate")).toBeVisible();

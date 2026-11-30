@@ -11,7 +11,7 @@ import { Kpi, KpiRow } from "@/components/shell/app-shell";
 import { BoardingPass, PaidBar } from "@/components/boarding-pass";
 import { StageTracker } from "@/components/stage-tracker";
 import { Empty } from "@/components/cards";
-import { markNotificationsRead } from "@/app/staff/actions";
+import { markNotificationsRead } from "@/app/staff/(app)/actions";
 import { mineWhere, unreadCount } from "@/lib/notices";
 
 export const metadata = { title: "Dashboard" };

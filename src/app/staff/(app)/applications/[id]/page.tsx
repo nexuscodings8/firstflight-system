@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { canManageFinance, canUploadToApplication, canViewApplication, canWorkOnCase } from "@/lib/permissions";
@@ -19,6 +19,7 @@ import { AppointmentsPanel } from "@/components/appointments-panel";
 import { OfferPanel } from "@/components/offer-panel";
 import { HistoricalPanel } from "@/components/historical-panel";
 import { CompletionBox } from "@/components/completion-box";
+import { ServedByBox } from "@/components/served-by-box";
 import { VisaPanel } from "@/components/visa-panel";
 import { FinalPanel } from "@/components/final-panel";
 import { SectionNotices } from "@/components/section-notices";
@@ -28,7 +29,7 @@ import { getOffice } from "@/lib/settings";
 import { refundInfo } from "@/lib/refund-info";
 import { OPEN_STATES } from "@/lib/refunds";
 import { RefundForm } from "@/components/refund-form";
-import { openAppThread } from "@/app/staff/messages/actions";
+import { openAppThread } from "@/app/staff/(app)/messages/actions";
 import { matchingRules } from "@/lib/fees";
 import { scopeOf } from "@/lib/fee-scope";
 import { ProgressForm, RequestDocumentForm, ReviewControls, UpdateForm } from "@/components/case-tools";
@@ -96,6 +97,8 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
           </div>
         </section>
         {user.role !== "FINANCE" && <AssignmentPanel app={app} admin={user.role === "ADMIN"} />}
+        <ServedByBox app={app} admin={user.role === "ADMIN"} commission={(await db.query.commissions.findFirst({ where: and(eq(s.commissions.applicationId, app.id), eq(s.commissions.kind, "SERVICE"), ne(s.commissions.status, "CANCELLED")), columns: { reference: true, status: true, amount: true, currency: true } })) ?? null}
+          consultants={user.role === "ADMIN" ? await db.select({ id: s.users.id, name: s.users.name, active: s.users.active }).from(s.users).where(eq(s.users.role, "CONSULTANT")).orderBy(desc(s.users.active), asc(s.users.name)) : []} />
         <section className="card p-6">
           <h2 className="text-xl">History</h2>
           <ol className="mt-3 space-y-2 text-sm">

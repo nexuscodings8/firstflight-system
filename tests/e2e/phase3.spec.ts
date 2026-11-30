@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { loginPath, notLogin } from "./portal";
 
 // Phase 3 content management. Signs in as the administrator (who has Content Manager rights),
 // because password.spec changes the content@ demo account's password.
@@ -6,11 +7,11 @@ const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
 const stamp = Date.now();
 
 async function signIn(page: Page, email: string, password = PW) {
-  await page.goto("/login");
+  await page.goto(loginPath(email));
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.waitForURL(notLogin);
 }
 async function visitor(browser: Browser) { const ctx = await browser.newContext(); return { page: await ctx.newPage(), close: () => ctx.close() }; }
 const ok = (p: Page, t: string | RegExp) => expect(p.getByRole("status").filter({ hasText: t }).first()).toBeVisible();

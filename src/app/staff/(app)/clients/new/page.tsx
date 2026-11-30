@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { listCountries } from "@/lib/locations";
@@ -23,10 +23,11 @@ export default async function NewClient({ searchParams }: { searchParams: Promis
   ];
   const listings = allListings.filter((l) => l.open);
   const consultants = me.role === "ADMIN" ? await db.select({ id: s.users.id, name: s.users.name }).from(s.users).where(and(eq(s.users.role, "CONSULTANT"), eq(s.users.active, true))).orderBy(asc(s.users.name)) : null;
+  const servingConsultants = await db.select({ id: s.users.id, name: s.users.name, active: s.users.active, employeeNumber: s.users.employeeNumber }).from(s.users).where(eq(s.users.role, "CONSULTANT")).orderBy(desc(s.users.active), asc(s.users.name));
   return (
     <div className="grid max-w-3xl gap-5">
       <div><h1 className="text-[clamp(26px,3vw,36px)]">Register a client</h1><p className="mt-1 muted">For clients you meet at the office, or existing clients served manually before the platform (they continue from their real stage, not from the beginning). They get an email with a secure link to choose their own password. {me.role === "CONSULTANT" ? "Clients you register are assigned to you." : ""}</p></div>
-      <section className="card p-6"><ClientCreateForm listings={listings} allListings={allListings} countries={listCountries().map((c) => ({ iso: c.iso, name: c.name }))} consultants={consultants} existingDefault={existingDefault} /></section>
+      <section className="card p-6"><ClientCreateForm listings={listings} allListings={allListings} countries={listCountries().map((c) => ({ iso: c.iso, name: c.name }))} consultants={consultants} servingConsultants={servingConsultants} meId={me.id} existingDefault={existingDefault} /></section>
     </div>
   );
 }

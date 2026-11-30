@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { confirmSchedule } from "@/app/staff/finance/fee-actions";
+import { confirmSchedule } from "@/app/staff/(app)/finance/fee-actions";
 import { STAGE_LABEL } from "@/lib/format";
 import { MAX_INSTALMENTS, STAGE_CONDITIONS, needsOffer } from "@/lib/schedule";
 import { ActionForm } from "./action-form";

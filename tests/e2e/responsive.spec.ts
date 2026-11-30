@@ -49,10 +49,11 @@ test("expired promotions are not shown", async ({ page }) => {
 test("client portal and staff dashboard fit the screen", async ({ page }) => {
   for (const [email, home] of [["client@firstflight.test", /\/portal/], ["finance@firstflight.test", /\/staff/]] as const) {
     await page.context().clearCookies();
-    await page.goto("/login");
+    await page.goto(email.startsWith("client") ? "/login" : "/staff/login");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(PW);
     await page.getByRole("button", { name: "Sign in" }).click();
+    await page.waitForURL((u) => !/\/login$/.test(u.pathname));
     await expect(page).toHaveURL(home);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
     await page.goto(home.source.includes("portal") ? "/portal/applications" : "/staff/applications");

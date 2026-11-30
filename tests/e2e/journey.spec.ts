@@ -1,4 +1,5 @@
 import path from "node:path";
+import { loginPath, notLogin } from "./portal";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 // An existing client served manually before the platform: registered at their real stage with a past payment that
@@ -14,11 +15,11 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
-  await page.goto("/login");
+  await page.goto(loginPath(email));
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.waitForURL(notLogin);
   return { page, close: () => ctx.close() };
 }
 const ok = (p: Page, t: string | RegExp) => expect(p.getByRole("status").filter({ hasText: t }).first()).toBeVisible();
@@ -36,6 +37,8 @@ test.describe.serial("existing client, visa-conditioned instalments and a third-
     await k.page.getByLabel("Email", { exact: true }).fill(who.email);
     await k.page.getByLabel("Phone (with country code)").fill(who.phone);
     await k.page.getByLabel("Service being received").selectOption({ label: "Warehouse order picker (Netherlands)" });
+    const served = k.page.getByLabel("Consultant Who Served This Client");
+    await served.selectOption((await served.locator("option", { hasText: "Sandrine Umutoni" }).getAttribute("value"))!);
     await k.page.getByLabel("Service started on (if known)").fill(daysAgo(120));
     await k.page.getByLabel("Actual current stage").selectOption("PROCESSING");
     await k.page.getByLabel("Date this stage was reached (if known)").fill(daysAgo(20));
@@ -318,6 +321,21 @@ test.describe.serial("final collection, completion, refund and reapplication", (
     await expect(refund.getByRole("button", { name: "Request a refund" })).toBeDisabled();
     await expect(reapply.getByRole("button", { name: "Request reapplication" })).toBeDisabled();
     await c.close();
+  });
+
+  test("completing the service records one commission for the consultant who served the client; saving again doesn't add another", async ({ browser }) => {
+    const k = await as(browser, "consultant@firstflight.test");
+    await k.page.goto(appPath);
+    const ref = (await k.page.getByText(/FF-WA-\d{4}-\d{4}/).first().textContent())!.match(/FF-WA-\d{4}-\d{4}/)![0];
+    await expect(k.page.getByTestId("served-by-name")).toContainText("Sandrine Umutoni");
+    await expect(k.page.getByTestId("served-by-commission")).toContainText("20,000 RWF · Pending verification");
+    // Saving the completed status again must not create a second commission.
+    await k.page.getByLabel("Status").selectOption("COMPLETED");
+    await k.page.getByRole("button", { name: "Save progress" }).click();
+    await k.page.goto("/staff/commissions");
+    await expect(k.page.getByTestId("commission-row").filter({ hasText: ref })).toHaveCount(1);
+    await expect(k.page.getByTestId("commission-row").filter({ hasText: ref }).getByTestId("commission-status")).toHaveText("Pending verification");
+    await k.close();
   });
 
   test("a corrected completion date recalculates each date independently and is audited", async ({ browser }) => {

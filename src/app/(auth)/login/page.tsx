@@ -10,14 +10,16 @@ export const metadata: Metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;
+  if (next?.startsWith("/staff")) redirect(`/staff/login?next=${encodeURIComponent(next)}`);
   const u = await getCurrentUser();
   if (u) redirect(homeFor(u.role));
   return (
-    <AuthShell title="Welcome back" intro="Sign in to follow your applications and documents.">
-      <h2 className="text-2xl">Sign in</h2>
+    <AuthShell title="Client portal" intro="Sign in to follow your applications and documents.">
+      <h2 className="text-2xl">Client sign in</h2>
       {next?.startsWith("/apply") && <p className="mt-2 rounded-xl bg-gold/15 p-3 text-sm">Sign in or create an account to finish your application. Your selection is kept.</p>}
       <div className="mt-5"><LoginForm next={next} /></div>
       <p className="mt-5 text-sm">New to FIRST FLIGHT? <Link className="font-semibold text-brand underline" href={`/register${next ? `?next=${encodeURIComponent(next)}` : ""}`}>Create an account</Link></p>
+      <p className="mt-2 text-sm muted">FIRST FLIGHT staff? <Link className="font-semibold text-brand underline" href="/staff/login">Staff &amp; Admin portal</Link></p>
     </AuthShell>
   );
 }

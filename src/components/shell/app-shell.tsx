@@ -12,7 +12,7 @@ import { getOfficeSafe } from "@/lib/settings";
 
 /** Layout shared by the client portal and the staff dashboard: top bar, navy sidebar (tabs on phones), content. */
 
-export function AppShell({ subtitle, roleLabel, name, home, items, children }: { subtitle: string; roleLabel: string; name: string; home: string; items: NavItem[]; children: React.ReactNode }) {
+export function AppShell({ subtitle, roleLabel, name, home, items, children, employeeNumber }: { subtitle: string; roleLabel: string; name: string; home: string; items: NavItem[]; children: React.ReactNode; employeeNumber?: string | null }) {
   const initials = name.split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase();
   return (
     <div className="min-h-screen bg-mist print:bg-white">
@@ -24,6 +24,7 @@ export function AppShell({ subtitle, roleLabel, name, home, items, children }: {
           </Link>
           <div className="ml-auto flex items-center gap-2.5">
             <span className="hidden rounded-full bg-brand/10 px-3 py-1 text-[13px] font-bold text-brand sm:inline">{roleLabel}</span>
+            {employeeNumber && <Link href="/staff/profile" className="hidden rounded-full border border-line px-3 py-1 font-mono text-[13px] font-bold text-ink lg:inline" title="Employee number" data-testid="shell-employee-number"><span className="sr-only">Employee Number: </span>{employeeNumber}</Link>}
             <span aria-hidden="true" className="hidden size-10 place-items-center rounded-full bg-gold font-display text-[15px] font-extrabold text-ink sm:grid">{initials}</span>
             <Link href="/" className="hidden rounded-xl px-3 py-2 text-sm font-medium text-brand hover:bg-mist md:inline">Website</Link>
             <form action={logout}><button className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-3.5 font-medium text-ink hover:border-brand hover:text-brand"><Icon name="out" className="size-5" /><span>Sign out</span></button></form>

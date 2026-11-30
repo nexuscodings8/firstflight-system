@@ -1,5 +1,5 @@
 // Staff view of a completed application: completion date, when refund and reapplication open, Admin correction.
-import { correctCompletionDate } from "@/app/staff/case-actions";
+import { correctCompletionDate } from "@/app/staff/(app)/case-actions";
 import type { FullApplication } from "@/lib/applications";
 import { afterCompletion } from "@/lib/refund-policy";
 import type { RefundPolicy } from "@/lib/settings";

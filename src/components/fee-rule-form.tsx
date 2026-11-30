@@ -1,4 +1,4 @@
-import { saveFeeRule } from "@/app/staff/finance/fee-actions";
+import { saveFeeRule } from "@/app/staff/(app)/finance/fee-actions";
 import { CURRENCIES } from "@/lib/finance";
 import type { Installment } from "@/lib/fees";
 import { ActionForm } from "./action-form";

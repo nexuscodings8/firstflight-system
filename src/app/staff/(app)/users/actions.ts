@@ -36,13 +36,15 @@ export async function createStaff(_: UserState, fd: FormData): Promise<UserState
   if (!p.success) return { error: p.error.issues[0].message };
   if (await db.query.users.findFirst({ where: eq(s.users.email, p.data.email), columns: { id: true } })) return { error: "An account with this email already exists. Change its role or reset its password below instead." };
   const pw = tempPassword();
-  await db.transaction(async (tx) => {
-    const [u] = await tx.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone ?? null, role: p.data.role, passwordHash: await bcrypt.hash(pw, 12), mustChangePassword: true }).returning({ id: s.users.id });
-    await logActivity(tx, { actorId: admin.id, action: "user.created", entityType: "user", entityId: u.id, summary: `${admin.name} created a ${label(p.data.role)} account for ${p.data.name} (${p.data.email})` });
+  // The database gives every staff account its unique employee number (see migration 0007).
+  const emp = await db.transaction(async (tx) => {
+    const [u] = await tx.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone ?? null, role: p.data.role, passwordHash: await bcrypt.hash(pw, 12), mustChangePassword: true }).returning({ id: s.users.id, employeeNumber: s.users.employeeNumber });
+    await logActivity(tx, { actorId: admin.id, action: "user.created", entityType: "user", entityId: u.id, summary: `${admin.name} created a ${label(p.data.role)} account for ${p.data.name} (${p.data.email}), employee number ${u.employeeNumber}` });
+    return u.employeeNumber;
   });
-  await sendEmail(p.data.email, "Your FIRST FLIGHT staff account", `Hello ${p.data.name},\n\nAn account has been created for you as ${label(p.data.role)}. Sign in with this email address; your administrator will give you a temporary password, and you will choose your own at first sign-in.`, "/login");
+  await sendEmail(p.data.email, "Your FIRST FLIGHT staff account", `Hello ${p.data.name},\n\nAn account has been created for you as ${label(p.data.role)}. Your employee number is ${emp}. Sign in on the Staff portal with this email address; your administrator will give you a temporary password, and you will choose your own at first sign-in.`, "/staff/login");
   revalidatePath("/staff/users");
-  return { ok: `Account created for ${p.data.name}.`, tempPassword: pw, forEmail: p.data.email };
+  return { ok: `Account created for ${p.data.name}. Employee number: ${emp}.`, tempPassword: pw, forEmail: p.data.email };
 }
 
 async function target(admin: { id: string }, fd: FormData) {

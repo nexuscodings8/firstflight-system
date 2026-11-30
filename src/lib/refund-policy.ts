@@ -11,7 +11,9 @@ const fmt = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: 
 
 export function refundEligibility(policy: Policy, firstPaymentAt: Date | null, now = new Date()): Eligibility {
   if (!firstPaymentAt) return { state: "NO_PAYMENT", text: "Refunds apply to approved payments. You haven't made one on this application yet." };
-  const opensOn = new Date(+firstPaymentAt + policy.eligibleAfterDays * 86_400_000);
+  // Whole Kigali days: a payment dated today opens a 0-day policy today, whatever the time of day.
+  const dayStart = Math.floor((+firstPaymentAt + 2 * 3_600_000) / 86_400_000) * 86_400_000 - 2 * 3_600_000;
+  const opensOn = new Date(dayStart + policy.eligibleAfterDays * 86_400_000);
   const closesOn = policy.windowDays > 0 ? new Date(+opensOn + policy.windowDays * 86_400_000) : null;
   if (+now < +opensOn) return { state: "NOT_YET", opensOn, text: `Under this service's policy, refund requests open on ${fmt(opensOn)}, ${policy.eligibleAfterDays} days after your first approved payment.` };
   if (closesOn && +now >= +closesOn) return { state: "CLOSED", opensOn, closesOn, text: `The refund period for this service ended on ${fmt(closesOn)}. Contact your consultant if you think an exception applies.` };
@@ -28,7 +30,9 @@ const DAY = 86_400_000;
 export function afterCompletion(completedAt: Date, waitDays: number, now = new Date()): Waiting {
   const opensOn = new Date(+completedAt + waitDays * DAY);
   if (+now >= +opensOn) return { state: "AVAILABLE", opensOn, daysLeft: 0, text: `Available since ${fmt(opensOn)}.` };
-  const daysLeft = Math.ceil((+opensOn - +now) / DAY);
+  // Calendar days in Kigali, so the count doesn't depend on the time of day.
+  const kday = (d: Date) => Math.floor((+d + 2 * 3_600_000) / DAY);
+  const daysLeft = Math.max(1, kday(opensOn) - kday(now));
   return { state: "WAITING", opensOn, daysLeft, text: `Available on ${fmt(opensOn)}. You can submit this request in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.` };
 }
 

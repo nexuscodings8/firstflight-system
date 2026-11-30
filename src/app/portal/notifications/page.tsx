@@ -4,7 +4,7 @@ import { db, schema as s } from "@/db";
 import { mineWhere } from "@/lib/notices";
 import { requireUser } from "@/lib/auth";
 import { dateTime } from "@/lib/format";
-import { markNotificationsRead } from "@/app/staff/actions";
+import { markNotificationsRead } from "@/app/staff/(app)/actions";
 import { Empty } from "@/components/cards";
 
 export const metadata = { title: "Notifications" };

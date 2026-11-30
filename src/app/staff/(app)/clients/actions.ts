@@ -20,6 +20,7 @@ import { fromCents, normaliseRef, parseAmount } from "@/lib/finance";
 import { isErr, storeUpload } from "@/lib/upload";
 import { needsOffer } from "@/lib/schedule";
 import { COMPANY } from "@/lib/company";
+import { recordServiceCommission } from "@/lib/commissions";
 import { SERVICE_LABEL } from "@/lib/format";
 
 export type ClientState = { ok?: string; error?: string; link?: string; applicationId?: string } | undefined;
@@ -32,6 +33,7 @@ const Schema = z.object({
   nat: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(), res: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(),
   note: z.string().trim().max(2000).optional(),
   consultantId: z.string().trim().max(64).optional(),
+  servedById: z.string().trim().max(64).optional(),
 });
 const digits = (p: string) => p.replace(/\D/g, "").replace(/^0+/, "");
 
@@ -95,6 +97,16 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     assignTo = { ...k, self: false };
   }
 
+  // "Consultant Who Served This Client": credited with the commission. Never assumed to be the person typing:
+  // it's chosen explicitly (required for clients served before the platform). Former consultants count too.
+  let servedBy: { id: string; name: string } | null = null;
+  if (sel && d.servedById) {
+    const [k] = await db.select({ id: s.users.id, name: s.users.name }).from(s.users).where(and(eq(s.users.id, d.servedById), eq(s.users.role, "CONSULTANT")));
+    if (!k) return { error: "Choose a consultant from the list for \"Consultant Who Served This Client\"." };
+    servedBy = k;
+  }
+  if (sel && existingClient && !servedBy) return { error: "Choose the Consultant Who Served This Client." };
+
   // Existing clients: real stage, documents and past payments, validated before anything is saved.
   let history = null as History | null;
   if (existingClient && sel) {
@@ -146,7 +158,12 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
   let applicationId: string | undefined;
   if (sel) {
     const h = history;
-    const r = await createApplication({ client, sel, note: d.note ?? null, actor: me, via: "staff", assignTo, afterCreate: h ? async (tx, a) => {
+    const r = await createApplication({ client, sel, note: d.note ?? null, actor: me, via: "staff", assignTo, afterCreate: async (tx, a) => {
+      if (servedBy) {
+        await tx.update(s.applications).set({ servedById: servedBy.id }).where(eq(s.applications.id, a.id));
+        await logActivity(tx, { actorId: me.id, action: "application.served_by", entityType: "application", entityId: a.id, applicationId: a.id, summary: `${a.reference}: consultant who served the client recorded as ${servedBy.name} (entered by ${me.name})`, changes: { servedById: [null, servedBy.id] } });
+      }
+      if (!h) return;
       await tx.update(s.applications).set({ stage: h.stage, status: h.stage === "COMPLETED" ? "COMPLETED" : "ACTIVE", completedAt: h.stage === "COMPLETED" ? h.reached ?? new Date() : null, origin: "EXISTING", originalStartDate: h.started, importedStageReachedAt: h.reached, importNote: d.note ?? null }).where(eq(s.applications.id, a.id));
       for (const f of h.files) await tx.insert(s.caseFiles).values({ applicationId: a.id, kind: f.kind, title: f.title, issuedOn: f.issuedOn, historical: true, storageKey: f.file.key, fileName: f.file.name, mimeType: f.file.mime, uploadedById: me.id });
       if (h.contract) await tx.insert(s.contracts).values({ applicationId: a.id, kind: "CONTRACT", method: "UPLOADED", title: "Service contract (signed before the platform)", signedAt: h.contract.signedAt, storageKey: h.contract.file.key, fileName: h.contract.file.name, mimeType: h.contract.file.mime, uploadedById: me.id });
@@ -159,7 +176,9 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
         summary: `${me.name} registered ${a.reference} as an existing client already at ${STAGE_LABEL[h.stage]}${h.reached ? ` (reached ${h.reached.toLocaleDateString("en-GB")})` : ""}${h.started ? `; service started ${h.started.toLocaleDateString("en-GB")}` : ""}. ${h.files.length + (h.contract ? 1 : 0)} previous document(s), ${h.payments.length} previous payment(s) waiting for Finance to validate.`,
         changes: { importedStage: [null, h.stage] } });
       if (h.payments.length) await notify(tx, { role: "FINANCE", title: "Previous payments to validate", body: `${a.reference}: ${h.payments.length} payment(s) made before the platform. Confirm the schedule and validate them.`, link: `/staff/applications/${a.id}#historical` });
-    } : undefined });
+      // Already completed before the platform: the serving consultant's commission is recorded now (pending verification).
+      if (h.stage === "COMPLETED") await recordServiceCommission(tx, { applicationId: a.id, actorId: me.id, earnedOn: h.reached, note: "Service completed before it was registered in the system" });
+    } });
     if (r.existing) return { error: `${client.name} already has an application in progress (${r.existing.reference}).` };
     applicationId = r.created?.id;
   }

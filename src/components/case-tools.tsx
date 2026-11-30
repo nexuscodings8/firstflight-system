@@ -1,5 +1,5 @@
 // Staff-only controls for one application. Server component: it renders forms bound to server actions.
-import { reviewDocument, requestDocument, updateProgress, postUpdate } from "@/app/staff/case-actions";
+import { reviewDocument, requestDocument, updateProgress, postUpdate } from "@/app/staff/(app)/case-actions";
 import { STAGES, STAGE_LABEL } from "@/lib/format";
 import { ActionForm } from "./action-form";
 

@@ -1,6 +1,6 @@
 // One refund request on the staff Refunds page (controlled process). Finance and administrators see the money
 // breakdown, the client's signed form and the actions for the current step; consultants see the status only.
-import { recordRefundPayout, refundFinalDecision, refundInitialDecision, startFinalReview, startRefundPayment } from "@/app/staff/finance/refund-actions";
+import { recordRefundPayout, refundFinalDecision, refundInitialDecision, startFinalReview, startRefundPayment } from "@/app/staff/(app)/finance/refund-actions";
 import { PAYMENT_METHOD_LABEL } from "@/lib/finance";
 import { date, dateTime, money } from "@/lib/format";
 import { ActionForm } from "./action-form";

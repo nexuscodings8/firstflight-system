@@ -13,8 +13,19 @@ export async function createActivationToken(userId: string, createdById: string)
   return token;
 }
 
-export async function findActivation(token: string) {
+export async function findActivation(token: string) { return findToken(token, "ACTIVATE"); }
+
+/** A single-use password reset link, valid for 1 hour (asked for by the account owner). Only its hash is stored. */
+export async function createResetToken(userId: string) {
+  const token = randomBytes(32).toString("base64url");
+  await db.update(s.accountTokens).set({ usedAt: new Date() }).where(and(eq(s.accountTokens.userId, userId), eq(s.accountTokens.purpose, "RESET"), isNull(s.accountTokens.usedAt)));
+  await db.insert(s.accountTokens).values({ userId, tokenHash: hash(token), purpose: "RESET", expiresAt: new Date(Date.now() + 3_600_000), createdById: userId });
+  return token;
+}
+export async function findReset(token: string) { return findToken(token, "RESET"); }
+
+async function findToken(token: string, purpose: "ACTIVATE" | "RESET") {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
-  const row = await db.query.accountTokens.findFirst({ where: and(eq(s.accountTokens.tokenHash, hash(token)), isNull(s.accountTokens.usedAt), gt(s.accountTokens.expiresAt, new Date())) });
+  const row = await db.query.accountTokens.findFirst({ where: and(eq(s.accountTokens.tokenHash, hash(token)), eq(s.accountTokens.purpose, purpose), isNull(s.accountTokens.usedAt), gt(s.accountTokens.expiresAt, new Date())) });
   return row ?? null;
 }

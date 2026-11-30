@@ -1,6 +1,6 @@
 "use client";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-import type { UserState } from "@/app/staff/users/actions";
+import type { UserState } from "@/app/staff/(app)/users/actions";
 
 /** Like ActionForm, but shows a one-time temporary password to hand to the person. */
 export function UserActionForm({ action, children, submit, className = "grid gap-3", buttonClass = "btn-primary btn-sm justify-self-start", resetOnSuccess = true }: {

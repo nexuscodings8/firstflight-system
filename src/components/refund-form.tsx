@@ -1,6 +1,6 @@
 // The refund / reapplication form: the client's online version, or the staff version for a signed paper form.
 import { submitRefund } from "@/app/portal/request-actions";
-import { recordPaperRefund } from "@/app/staff/finance/refund-actions";
+import { recordPaperRefund } from "@/app/staff/(app)/finance/refund-actions";
 import { ActionForm } from "./action-form";
 
 type Inv = { id: string; number: string; description: string; currency: string; amount: string; status: string; payments: { amount: string }[] };

@@ -51,4 +51,7 @@ export const canManageContent = (a: Actor) => a.role === "CONTENT_MANAGER" || a.
 export const canManageUsers = (a: Actor) => a.role === "ADMIN";
 
 /** Where each role lands after signing in. */
-export const homeFor = (r: Role) => (r === "CLIENT" ? "/portal" : "/staff");
+/** Where each role lands after signing in: clients in the portal, each staff role on its own dashboard. */
+export const homeFor = (r: Role) => (r === "CLIENT" ? "/portal" : r === "CONTENT_MANAGER" ? "/staff/content" : "/staff");
+/** The sign-in page for a path: staff pages use the staff portal's login. */
+export const loginFor = (next?: string) => (next?.startsWith("/staff") ? "/staff/login" : "/login");

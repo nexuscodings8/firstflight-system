@@ -6,17 +6,21 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema as s } from "@/db";
 import { createSession, destroySession } from "@/lib/session";
-import { homeFor } from "@/lib/permissions";
+import { homeFor, isStaff } from "@/lib/permissions";
+import { passwordProblem } from "@/lib/password";
+import { createResetToken, findReset } from "@/lib/tokens";
+import { sendEmail, siteUrl } from "@/lib/email";
 import { safeNext } from "@/lib/safe-next";
 import { logActivity } from "@/lib/activity";
 
-export type FormState = { error?: string; fields?: Record<string, string> } | undefined;
+export type FormState = { error?: string; fields?: Record<string, string>; staffPortal?: boolean; clientPortal?: boolean } | undefined;
+export type ResetState = { error?: string; ok?: string } | undefined;
 
 const RegisterSchema = z.object({
   name: z.string().trim().min(2, "Enter your full name").max(120),
   email: z.string().trim().toLowerCase().email("Enter a valid email address"),
   phone: z.string().trim().min(7, "Enter a phone number we can reach you on").max(30),
-  password: z.string().min(8, "Use at least 8 characters").max(200),
+  password: z.string().max(200),
 });
 
 export async function register(_: FormState, fd: FormData): Promise<FormState> {
@@ -24,6 +28,9 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   const p = RegisterSchema.safeParse(raw);
   const fields = { name: raw.name, email: raw.email, phone: raw.phone };
   if (!p.success) return { error: p.error.issues[0].message, fields };
+  // Create Password and Confirm Password must match and be strong enough; only the bcrypt hash is stored.
+  const weak = passwordProblem(p.data.password, String(fd.get("confirm") ?? ""), p.data.email);
+  if (weak) return { error: weak, fields };
   const exists = await db.query.users.findFirst({ where: eq(s.users.email, p.data.email), columns: { id: true } });
   if (exists) return { error: "An account with this email already exists. Sign in instead.", fields };
   const [u] = await db.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone, passwordHash: await bcrypt.hash(p.data.password, 12) }).returning({ id: s.users.id });
@@ -32,20 +39,75 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   redirect(safeNext(fd.get("next")) ?? "/portal");
 }
 
+/** Client portal sign-in. Staff and administrators use the separate staff portal (/staff/login). */
 export async function login(_: FormState, fd: FormData): Promise<FormState> {
+  return signIn(fd, "CLIENT");
+}
+
+/** Staff and admin portal sign-in: each role lands on its own dashboard. Client accounts can't sign in here. */
+export async function staffLogin(_: FormState, fd: FormData): Promise<FormState> {
+  return signIn(fd, "STAFF");
+}
+
+async function signIn(fd: FormData, portal: "CLIENT" | "STAFF"): Promise<FormState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
   // Slow down password guessing: 8 wrong attempts per account and address, then a 15-minute pause.
   const key = `login:${await clientIp()}:${email}`;
-  if (blocked(key, 8)) return { error: "Too many wrong attempts. Wait 15 minutes, or ask FIRST FLIGHT to reset your password.", fields: { email } };
+  if (blocked(key, 8)) return { error: "Too many wrong attempts. Wait 15 minutes, or reset your password.", fields: { email } };
   const u = email ? await db.query.users.findFirst({ where: eq(s.users.email, email) }) : undefined;
   // Same message whether the email or the password is wrong.
   const ok = u ? await bcrypt.compare(password, u.passwordHash) : await bcrypt.compare(password, "$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva");
   if (!u || !ok) { hit(key, 8, 15 * 60_000); return { error: "Email or password is incorrect.", fields: { email } }; }
   if (!u.active) return { error: "This account is deactivated. Contact FIRST FLIGHT.", fields: { email } };
+  // Each portal signs in its own accounts only.
+  if (portal === "CLIENT" && isStaff(u.role)) return { error: "This is the client portal. Staff and administrators sign in on the Staff portal.", fields: { email }, staffPortal: true };
+  if (portal === "STAFF" && !isStaff(u.role)) return { error: "This is the staff portal. Clients sign in on the client portal.", fields: { email }, clientPortal: true };
   await createSession(u.id);
+  await logActivity(db, { actorId: u.id, action: portal === "STAFF" ? "user.staff_login" : "user.login", entityType: "user", entityId: u.id, summary: `${u.name} signed in to the ${portal === "STAFF" ? "staff" : "client"} portal` });
   if (u.mustChangePassword) redirect("/account/password?required=1");
-  redirect(safeNext(fd.get("next")) ?? homeFor(u.role));
+  const next = safeNext(fd.get("next"));
+  // A "next" address is only followed inside the portal the person belongs to.
+  const allowed = next && (portal === "STAFF" ? next.startsWith("/staff") : !next.startsWith("/staff"));
+  redirect(allowed ? next! : homeFor(u.role));
+}
+
+/**
+ * Forgot password (both portals): emails a one-hour reset link to the account's own address. The answer is the
+ * same whether or not the email has an account, so nobody can probe which emails exist. Staff never see it.
+ */
+export async function requestPasswordReset(_: ResetState, fd: FormData): Promise<ResetState> {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const portal = fd.get("portal") === "staff" ? "STAFF" : "CLIENT";
+  if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter your email address." };
+  const key = `reset:${await clientIp()}`;
+  if (blocked(key, 5)) return { error: "Too many requests. Try again in 15 minutes." };
+  hit(key, 5, 15 * 60_000);
+  const u = await db.query.users.findFirst({ where: eq(s.users.email, email) });
+  if (u && u.active && (portal === "STAFF") === isStaff(u.role)) {
+    const token = await createResetToken(u.id);
+    await sendEmail(u.email, "Reset your FIRST FLIGHT password", `Hello ${u.name},\n\nSomeone (hopefully you) asked to reset the password of your FIRST FLIGHT ${portal === "STAFF" ? "staff" : "client"} account. Open this link within 1 hour to choose a new password:\n${siteUrl()}/reset-password?token=${token}\n\nIf you didn't ask, ignore this email: your password stays the same.`);
+    await logActivity(db, { actorId: u.id, action: "user.password_reset_requested", entityType: "user", entityId: u.id, summary: `Password reset link requested for ${u.name}` });
+  }
+  return { ok: "If an account exists for this email, we've sent a link to reset the password. It works for 1 hour." };
+}
+
+/** Sets a new password from a reset link, signs out every device, then signs in on the right portal. */
+export async function resetPassword(_: ResetState, fd: FormData): Promise<ResetState> {
+  const t = await findReset(String(fd.get("token") ?? ""));
+  if (!t) return { error: "This reset link has expired or was already used. Ask for a new one." };
+  const u = await db.query.users.findFirst({ where: eq(s.users.id, t.userId) });
+  if (!u || !u.active) return { error: "This account can't be reset. Contact FIRST FLIGHT." };
+  const weak = passwordProblem(String(fd.get("password") ?? ""), String(fd.get("confirm") ?? ""), u.email);
+  if (weak) return { error: weak };
+  await db.transaction(async (tx) => {
+    await tx.update(s.users).set({ passwordHash: await bcrypt.hash(String(fd.get("password")), 12), mustChangePassword: false }).where(eq(s.users.id, u.id));
+    await tx.update(s.accountTokens).set({ usedAt: new Date() }).where(eq(s.accountTokens.id, t.id));
+    await tx.delete(s.sessions).where(eq(s.sessions.userId, u.id));
+    await logActivity(tx, { actorId: u.id, action: "user.password_reset_done", entityType: "user", entityId: u.id, summary: `${u.name} reset their password from a reset link` });
+  });
+  await createSession(u.id);
+  redirect(homeFor(u.role));
 }
 
 export async function logout() {

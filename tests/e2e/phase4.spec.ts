@@ -1,14 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginPath, notLogin } from "./portal";
 
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
 const stamp = Date.now();
 
 async function signIn(page: Page, email: string, password = PW) {
-  await page.goto("/login");
+  await page.goto(loginPath(email));
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith("/login"));
+  await page.waitForURL(notLogin);
 }
 
 test.describe.serial("phase 4: help, storage and launch", () => {

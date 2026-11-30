@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { date, label } from "@/lib/format";
@@ -10,12 +10,13 @@ import { changeRole, createStaff, resetPassword, setActive } from "./actions";
 export const metadata = { title: "Users" };
 const ROLES: Role[] = ["ADMIN", "CONSULTANT", "FINANCE", "CONTENT_MANAGER", "CLIENT"];
 
-export default async function UsersPage({ searchParams }: { searchParams: Promise<{ role?: string }> }) {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ role?: string; q?: string }> }) {
   const me = await requireUser(["ADMIN"], "/staff/users");
-  const r = (await searchParams).role;
+  const { role: r, q: rawQ } = await searchParams;
+  const q = (rawQ ?? "").trim().slice(0, 80);
   const role = ROLES.includes(r as Role) ? (r as Role) : undefined;
-  const users = await db.select({ id: s.users.id, name: s.users.name, email: s.users.email, phone: s.users.phone, role: s.users.role, active: s.users.active, mustChangePassword: s.users.mustChangePassword, createdAt: s.users.createdAt })
-    .from(s.users).where(role ? eq(s.users.role, role) : undefined).orderBy(desc(s.users.active), sql`${s.users.role} = 'CLIENT'`, asc(s.users.role), asc(s.users.name)).limit(500);
+  const users = await db.select({ id: s.users.id, name: s.users.name, email: s.users.email, phone: s.users.phone, role: s.users.role, active: s.users.active, mustChangePassword: s.users.mustChangePassword, employeeNumber: s.users.employeeNumber, createdAt: s.users.createdAt })
+    .from(s.users).where(and(role ? eq(s.users.role, role) : undefined, q ? or(ilike(s.users.employeeNumber, `%${q}%`), ilike(s.users.name, `%${q}%`), ilike(s.users.email, `%${q}%`)) : undefined)).orderBy(desc(s.users.active), sql`${s.users.role} = 'CLIENT'`, asc(s.users.role), asc(s.users.name)).limit(500);
   return (
     <div className="grid gap-6">
       <h1 className="text-[clamp(26px,3vw,36px)]">Users</h1>
@@ -34,11 +35,17 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           <h2 className="text-xl">All accounts</h2>
           <nav aria-label="Filter by role" className="flex flex-wrap gap-1 text-sm"><Link href="/staff/users" aria-current={!role ? "page" : undefined} className={`rounded-lg px-3 py-1.5 font-medium ${!role ? "bg-brand text-white" : "hover:bg-mist"}`}>All</Link>{ROLES.map((x) => <Link key={x} href={`/staff/users?role=${x}`} aria-current={role === x ? "page" : undefined} className={`rounded-lg px-3 py-1.5 font-medium ${role === x ? "bg-brand text-white" : "hover:bg-mist"}`}>{label(x)}</Link>)}</nav>
         </div>
+        <form className="mt-3 flex flex-wrap gap-2" role="search">
+          {role && <input type="hidden" name="role" value={role} />}
+          <label className="sr-only" htmlFor="u-q">Search by employee number or name</label>
+          <input id="u-q" name="q" defaultValue={q} className="input max-w-sm" placeholder="FF-EMP-0001, a name or an e-mail address" />
+          <button className="btn-ghost btn-sm">Search</button>
+        </form>
         <ul className="mt-3 divide-y divide-line">
           {users.map((u) => (
             <li key={u.id} className={`py-4 ${u.active ? "" : "opacity-60"}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div><p className="font-semibold">{u.name}{u.id === me.id && <span className="ml-2 text-xs font-normal muted">(you)</span>}</p><p className="text-sm muted">{u.email}{u.phone ? ` · ${u.phone}` : ""} · since {date(u.createdAt)}</p></div>
+                <div><p className="font-semibold">{u.name}{u.employeeNumber && <span className="ml-2 font-mono text-sm text-brand" data-testid="employee-number">{u.employeeNumber}</span>}{u.id === me.id && <span className="ml-2 text-xs font-normal muted">(you)</span>}</p><p className="text-sm muted">{u.email}{u.phone ? ` · ${u.phone}` : ""} · since {date(u.createdAt)}</p></div>
                 <div className="flex flex-wrap gap-1.5"><span className="badge bg-mist text-brand">{label(u.role)}</span>{!u.active && <span className="badge bg-red-50 text-red-700">Deactivated</span>}{u.mustChangePassword && <span className="badge bg-gold/25 text-ink">Temporary password</span>}{u.email.endsWith("@firstflight.test") && <span className="badge bg-slate-100 text-slate-600">Demo account</span>}</div>
               </div>
               {u.id !== me.id && (

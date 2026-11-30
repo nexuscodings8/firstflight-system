@@ -1,5 +1,5 @@
 // Payments an existing client made before the platform, and Finance's validation of each one.
-import { decideHistoricalPayment } from "@/app/staff/finance/historical-actions";
+import { decideHistoricalPayment } from "@/app/staff/(app)/finance/historical-actions";
 import type { FullApplication } from "@/lib/applications";
 import type { FeePlan } from "@/lib/fees";
 import { PAYMENT_METHOD_LABEL } from "@/lib/finance";
