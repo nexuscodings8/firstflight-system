@@ -57,8 +57,8 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     const ctx = await browser.newContext();
     const c = await ctx.newPage();
     await c.goto(new URL(activation).pathname + new URL(activation).search);
-    await c.getByLabel("New password (10+ characters)").fill(who.password);
-    await c.getByLabel("Repeat password").fill(who.password);
+    await c.getByLabel("Create Password", { exact: true }).fill(who.password);
+    await c.getByLabel("Confirm Password", { exact: true }).fill(who.password);
     await c.getByRole("button", { name: "Activate and sign in" }).click();
     await c.waitForURL(/\/portal/);
     await c.goto("/portal/applications");

@@ -38,6 +38,9 @@ export const users = pgTable("users", {
   role: role("role").notNull().default("CLIENT"),
   active: boolean("active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false), // set for temporary passwords
+  // When the account owner first chose their own password (registration, activation link or reset). Null for a
+  // client registered by staff who hasn't activated their portal account yet.
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
   employeeNumber: text("employee_number").unique(), // staff and admin only: FF-EMP-0001…, generated, never changes
   jobTitle: text("job_title"), department: text("department"), joinedOn: timestamp("joined_on", { withTimezone: true }), // staff card details (set by an admin)
   photoKey: text("photo_key"), photoName: text("photo_name"), photoMime: text("photo_mime"),
@@ -533,6 +536,9 @@ export const accountTokens = pgTable("account_tokens", {
   purpose: text("purpose").notNull(), // ACTIVATE
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
+  supersededAt: timestamp("superseded_at", { withTimezone: true }), // replaced by a newer link (usedAt is set too, so it no longer works)
+  // Activation emails: whether the link reached the client's email (SENT | FAILED | SKIPPED), to whom and when.
+  emailStatus: text("email_status"), emailError: text("email_error"), emailTo: text("email_to"), emailedAt: timestamp("emailed_at", { withTimezone: true }),
   createdById: text("created_by_id").references(() => users.id),
   createdAt: created(),
 });
@@ -787,6 +793,7 @@ export const emailLog = pgTable("email_log", {
   subject: text("subject").notNull(),
   status: emailStatus("status").notNull(),
   error: text("error"),
+  body: text("body"), // the message as sent, with secure link tokens removed
   createdAt: created(),
 }, (t) => [index("email_log_created_idx").on(t.createdAt)]);
 

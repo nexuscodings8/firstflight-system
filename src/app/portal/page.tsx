@@ -16,8 +16,9 @@ import { mineWhere, unreadCount } from "@/lib/notices";
 
 export const metadata = { title: "Dashboard" };
 
-export default async function Portal() {
+export default async function Portal({ searchParams }: { searchParams: Promise<{ activated?: string }> }) {
   const user = await requireUser(["CLIENT"], "/portal");
+  const activated = (await searchParams).activated === "1";
   const [apps, notes] = await Promise.all([
     clientApps(user.id),
     db.select().from(s.notifications).where(mineWhere(user)).orderBy(desc(s.notifications.createdAt)).limit(6),
@@ -29,6 +30,7 @@ export default async function Portal() {
   return (
     <div className="grid gap-5">
       <h1 className="text-[clamp(26px,3vw,36px)]">Hello, {user.name.split(" ")[0]}</h1>
+      {activated && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" data-testid="activated-welcome">Your account is active. {apps.length ? `Everything already registered for you is here: ${apps.length === 1 ? "your application" : `your ${apps.length} applications`}, documents, payments and messages. ` : ""}Your next step is shown below.</p>}
       <KpiRow>
         <Kpi label="Total service cost" value={t.total} icon="tag" href="/portal/payments" />
         <Kpi label="Paid" value={t.paid} icon="wallet" tone={1} href="/portal/payments" />

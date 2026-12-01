@@ -74,8 +74,8 @@ test.describe.serial("existing client, visa-conditioned instalments and a third-
 
   test("the client activates the account and sees where they are and what's left", async ({ page }) => {
     await page.goto(new URL(activation).pathname + new URL(activation).search);
-    await page.getByLabel("New password (10+ characters)").fill(who.password);
-    await page.getByLabel("Repeat password").fill(who.password);
+    await page.getByLabel("Create Password", { exact: true }).fill(who.password);
+    await page.getByLabel("Confirm Password", { exact: true }).fill(who.password);
     await page.getByRole("button", { name: "Activate and sign in" }).click();
     await page.waitForURL(/\/portal/);
     await page.goto("/portal/applications");

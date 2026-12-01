@@ -50,8 +50,8 @@ async function createClient(browser: Browser, c: typeof who, listing: string) {
   const ctx = await browser.newContext();
   const p = await ctx.newPage();
   await p.goto(new URL(activation).pathname + new URL(activation).search);
-  await p.getByLabel("New password (10+ characters)").fill(c.password);
-  await p.getByLabel("Repeat password").fill(c.password);
+  await p.getByLabel("Create Password", { exact: true }).fill(c.password);
+  await p.getByLabel("Confirm Password", { exact: true }).fill(c.password);
   await p.getByRole("button", { name: "Activate and sign in" }).click();
   await p.waitForURL(/\/portal/);
   await ctx.close();

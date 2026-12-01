@@ -10,8 +10,7 @@ import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { hasService } from "@/lib/permissions";
 import { logActivity, notify } from "@/lib/activity";
-import { sendEmail, siteUrl } from "@/lib/email";
-import { createActivationToken } from "@/lib/tokens";
+import { sendActivation, sendNewApplicationEmail } from "@/lib/activation";
 import { resolveSelection } from "@/lib/selection";
 import { activeApplication, createApplication } from "@/lib/create-application";
 import { eligibleConsultant } from "@/lib/assignment";
@@ -19,7 +18,6 @@ import { STAGES, STAGE_LABEL, type Stage } from "@/lib/format";
 import { fromCents, normaliseRef, parseAmount } from "@/lib/finance";
 import { isErr, storeUpload } from "@/lib/upload";
 import { needsOffer } from "@/lib/schedule";
-import { COMPANY } from "@/lib/company";
 import { recordServiceCommission } from "@/lib/commissions";
 import { SERVICE_LABEL } from "@/lib/format";
 
@@ -45,19 +43,6 @@ type History = {
 };
 const at = (st: string) => STAGES.indexOf(st as Stage);
 const dateOf = (v: FormDataEntryValue | null) => { const x = String(v ?? ""); return /^\d{4}-\d{2}-\d{2}$/.test(x) ? new Date(`${x}T12:00:00+02:00`) : null; };
-const welcome = (name: string, by: string, link: string, existing: boolean) => `Hello ${name},
-
-Welcome to the FIRST FLIGHT client portal. ${by} has ${existing ? "added your application to" : "created"} your FIRST FLIGHT account${existing ? "" : " for you"}.
-
-In the portal you can follow your application online: every stage, your documents, invoices, receipts and messages from your consultant, and continue the remaining steps without visiting the office unless it's really needed.
-
-Open this secure link within 7 days to choose your own password and sign in:
-${link}
-
-We will never send you a password by email. If you need help, contact us at ${COMPANY.email} or ${COMPANY.phones.join(" / ")}.
-
-FIRST FLIGHT BEST TRAVEL SOLUTION LTD`;
-
 /**
  * Registers a client from the office: a new client, or an existing client served manually before the platform
  * (with their real current stage, documents and verified past payments). A consultant who registers a client is
@@ -182,19 +167,33 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     if (r.existing) return { error: `${client.name} already has an application in progress (${r.existing.reference}).` };
     applicationId = r.created?.id;
   }
-  const token = await createActivationToken(client.id, me.id);
-  const link = `${siteUrl()}/activate?token=${token}`;
-  await sendEmail(d.email, found ? "Access your FIRST FLIGHT client portal" : "Activate your FIRST FLIGHT account", welcome(found?.name ?? d.name, me.name, link, !!found));
+  // Portal access: a client who hasn't activated their account yet gets the welcome email with a secure activation
+  // link; a client whose account is already active just hears about the new application (no second activation).
+  const [acct] = await db.select({ activatedAt: s.users.activatedAt }).from(s.users).where(eq(s.users.id, client.id));
+  let link: string | undefined, mail = "";
+  if (acct.activatedAt) {
+    const st = applicationId ? await sendNewApplicationEmail(client.id, applicationId, me) : null;
+    mail = st === "SENT" ? ` ${client.name} already has an active portal account and was emailed about the new application.` : st ? ` ${client.name} already has an active portal account; the notification email couldn't be sent (${st.toLowerCase()}).` : "";
+  } else {
+    const r = await sendActivation(client.id, me, { appId: applicationId ?? null, reason: "registered" });
+    if ("link" in r) { link = r.link; mail = r.status === "SENT" ? ` The activation email was sent to ${d.email}.` : ` The activation email could NOT be sent (${r.status === "SKIPPED" ? "email isn't configured" : r.error}). Resend it from the client's page, or give the client the link below.`; }
+  }
   for (const p2 of ["/staff/available", "/staff/assignments", "/staff/applications"]) revalidatePath(p2);
   const who = assignTo ? (assignTo.self ? " It's assigned to you." : ` It's assigned to ${assignTo.name}.`) : sel ? " It's in Available clients until a consultant takes it." : "";
-  return { ok: `${found ? `Application added to ${found.name}'s existing account` : `Account created for ${d.name}`}.${sel ? ` The application is open${existingClient ? ` at ${STAGE_LABEL[history!.stage]}` : ""}.${who}` : ""}${existingClient && history?.payments.length ? " Finance validates the previous payments before they count." : ""}`, link, applicationId };
+  return { ok: `${found ? `Application added to ${found.name}'s existing account` : `Account created for ${d.name}`}.${sel ? ` The application is open${existingClient ? ` at ${STAGE_LABEL[history!.stage]}` : ""}.${who}` : ""}${existingClient && history?.payments.length ? " Finance validates the previous payments before they count." : ""}${mail}`, link, applicationId };
 }
 
+/** Sends a new activation email (the old link stops working). Staff who can see the client; never to an active account. */
 export async function resendActivation(_: ClientState, fd: FormData): Promise<ClientState> {
   const me = await requireUser(["CONSULTANT", "ADMIN"]);
   const u = await db.query.users.findFirst({ where: and(eq(s.users.id, String(fd.get("userId") ?? "")), eq(s.users.role, "CLIENT")) });
   if (!u) return { error: "Client not found." };
-  const link = `${siteUrl()}/activate?token=${await createActivationToken(u.id, me.id)}`;
-  await sendEmail(u.email, "Activate your FIRST FLIGHT account", welcome(u.name, me.name, link, false));
-  return { ok: "A new activation link was created; the old one no longer works.", link };
+  if (me.role === "CONSULTANT") {
+    const mine = await db.query.applications.findFirst({ where: and(eq(s.applications.clientId, u.id), eq(s.applications.consultantId, me.id)), columns: { id: true } });
+    if (!mine) return { error: "You can resend the activation email only to your own clients." };
+  }
+  const r = await sendActivation(u.id, me, { reason: "resend" });
+  if (!("link" in r)) return { error: r.error };
+  revalidatePath("/staff/clients");
+  return r.status === "SENT" ? { ok: `A new activation email was sent to ${u.email}. The previous link no longer works.`, link: r.link } : { error: `The email could not be sent (${r.status === "SKIPPED" ? "email isn't configured" : r.error}). You can give the client this new link in person: ${r.link}`, link: r.link };
 }

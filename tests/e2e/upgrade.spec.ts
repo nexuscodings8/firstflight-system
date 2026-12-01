@@ -66,8 +66,8 @@ test.describe.serial("client management upgrade", () => {
 
   test("the client activates the account and sees the locked-in fee plan", async ({ page }) => {
     await page.goto(new URL(activation).pathname + new URL(activation).search);
-    await page.getByLabel("New password (10+ characters)").fill(client.password);
-    await page.getByLabel("Repeat password").fill(client.password);
+    await page.getByLabel("Create Password", { exact: true }).fill(client.password);
+    await page.getByLabel("Confirm Password", { exact: true }).fill(client.password);
     await page.getByRole("button", { name: "Activate and sign in" }).click();
     await page.waitForURL(/\/portal/);
     await page.goto("/portal/applications");

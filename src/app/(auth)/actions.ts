@@ -33,7 +33,7 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   if (weak) return { error: weak, fields };
   const exists = await db.query.users.findFirst({ where: eq(s.users.email, p.data.email), columns: { id: true } });
   if (exists) return { error: "An account with this email already exists. Sign in instead.", fields };
-  const [u] = await db.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone, passwordHash: await bcrypt.hash(p.data.password, 12) }).returning({ id: s.users.id });
+  const [u] = await db.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone, passwordHash: await bcrypt.hash(p.data.password, 12), activatedAt: new Date() }).returning({ id: s.users.id });
   await logActivity(db, { actorId: u.id, action: "user.registered", entityType: "user", entityId: u.id, summary: `${p.data.name} created a client account` });
   await createSession(u.id);
   redirect(safeNext(fd.get("next")) ?? "/portal");
@@ -101,7 +101,8 @@ export async function resetPassword(_: ResetState, fd: FormData): Promise<ResetS
   const weak = passwordProblem(String(fd.get("password") ?? ""), String(fd.get("confirm") ?? ""), u.email);
   if (weak) return { error: weak };
   await db.transaction(async (tx) => {
-    await tx.update(s.users).set({ passwordHash: await bcrypt.hash(String(fd.get("password")), 12), mustChangePassword: false }).where(eq(s.users.id, u.id));
+    // A client registered by staff who resets their password instead of using the activation link is activated too.
+    await tx.update(s.users).set({ passwordHash: await bcrypt.hash(String(fd.get("password")), 12), mustChangePassword: false, activatedAt: u.activatedAt ?? new Date() }).where(eq(s.users.id, u.id));
     await tx.update(s.accountTokens).set({ usedAt: new Date() }).where(eq(s.accountTokens.id, t.id));
     await tx.delete(s.sessions).where(eq(s.sessions.userId, u.id));
     await logActivity(tx, { actorId: u.id, action: "user.password_reset_done", entityType: "user", entityId: u.id, summary: `${u.name} reset their password from a reset link` });

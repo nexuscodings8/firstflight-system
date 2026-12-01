@@ -57,7 +57,7 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
         <p className="mt-1 text-xs muted">They are credited with this client&apos;s commission when the service is completed. It isn&apos;t assumed to be the person registering the client.</p>
       </div>}
       {consultants && <div><label className="label" htmlFor="c-cons">Responsible consultant (optional)</label><select id="c-cons" name="consultantId" className="input" defaultValue=""><option value="">Leave in Available clients</option>{consultants.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
-      <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="linkExisting" className="mt-1" /> If this email already has a client account, add the application to that account and send them an access link (no duplicate account).</label>
+      <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="linkExisting" className="mt-1" /> If this email already has a client account, add the application to that account (no duplicate account). They get an activation link if they haven&apos;t activated it yet, or an email about the new application if they have.</label>
       {existing && <>
         <h2 className="text-lg sm:col-span-2">Where the client really is</h2>
         <div><label className="label" htmlFor="c-start">Service started on (if known)</label><input id="c-start" name="startedOn" type="date" className="input" /></div>

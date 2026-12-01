@@ -23,6 +23,7 @@ import { CompletionBox } from "@/components/completion-box";
 import { ServedByBox } from "@/components/served-by-box";
 import { VisaPanel } from "@/components/visa-panel";
 import { VisaFlowPanel } from "@/components/visa-flow-panel";
+import { PortalAccessBox } from "@/components/portal-access-box";
 import { visaBlock } from "@/lib/visa";
 import { FinalPanel } from "@/components/final-panel";
 import { SectionNotices } from "@/components/section-notices";
@@ -73,7 +74,7 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
       >
         <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
           <InvoicesPanel app={app} mode={finance ? "finance" : "summary"} rules={rules} rates={await rateOptions()} notices={n(["payments"])} />
-          {work && <section className="card p-6">{user.role !== "FINANCE" && <p className="mb-4 rounded-xl bg-mist p-3 text-sm">Client paid you or the office directly? <Link className="font-semibold text-brand underline" href={`/staff/record-payment?app=${app.id}`} data-testid="record-payment-link">Record client payment</Link> for Finance to approve.</p>}<h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} visaFlow={!!app.visaStage} />}</section>}
+          {work && <section className="card p-6">{user.role !== "FINANCE" && <div className="mb-4"><PortalAccessBox clientId={app.clientId} canAct /></div>}{user.role !== "FINANCE" && <p className="mb-4 rounded-xl bg-mist p-3 text-sm">Client paid you or the office directly? <Link className="font-semibold text-brand underline" href={`/staff/record-payment?app=${app.id}`} data-testid="record-payment-link">Record client payment</Link> for Finance to approve.</p>}<h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} visaFlow={!!app.visaStage} />}</section>}
         </div>
         <VisaFlowPanel app={app} mode="staff" canWork={work} role={user.role} notices={n(["visa"])} blockedReason={app.visaStage === "FORM_COMPLETED" ? await visaBlock(db, app.id, "APPOINTMENT") : null} />
         <CompletionBox app={app} policy={await getRefundPolicy(app.service)} admin={user.role === "ADMIN"} />

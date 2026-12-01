@@ -12,6 +12,11 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * Never throws: a failed email must not undo the work it reports on. Call it after the database change commits.
  */
 export async function sendEmail(to: string, subject: string, body: string, link?: string) {
+  return (await sendEmailResult(to, subject, body, link)).status;
+}
+
+/** sendEmail, also returning why it failed (kept with activation links so staff can see it and resend). */
+export async function sendEmailResult(to: string, subject: string, body: string, link?: string): Promise<{ status: "SENT" | "FAILED" | "SKIPPED"; error: string | null }> {
   const key = process.env.RESEND_API_KEY, from = process.env.EMAIL_FROM;
   const url = link ? `${siteUrl()}${link}` : undefined;
   let status: "SENT" | "FAILED" | "SKIPPED" = "SKIPPED", error: string | null = null;
@@ -32,8 +37,10 @@ export async function sendEmail(to: string, subject: string, body: string, link?
       else { status = "FAILED"; error = `${r.status} ${(await r.text()).slice(0, 300)}`; }
     } catch (e) { status = "FAILED"; error = (e as Error).message.slice(0, 300); }
   }
-  try { await db.insert(s.emailLog).values({ toEmail: to, subject, status, error }); } catch { /* logging must not break the request */ }
-  return status;
+  // The copy kept for staff never contains a usable link: tokens are removed.
+  const kept = body.replace(/([?&]token=)[A-Za-z0-9_-]+/g, "$1[removed]").slice(0, 8000);
+  try { await db.insert(s.emailLog).values({ toEmail: to, subject, status, error, body: kept }); } catch { /* logging must not break the request */ }
+  return { status, error };
 }
 
 /** Email a user by id (skips deactivated accounts). */
