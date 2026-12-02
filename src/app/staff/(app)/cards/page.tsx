@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, eq, ilike, ne, or } from "drizzle-orm";
+import { and, asc, eq, like, ne, or } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { getOfficeSafe } from "@/lib/settings";
@@ -17,7 +17,7 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   const [office, rows] = await Promise.all([
     getOfficeSafe(),
     db.select({ u: s.users, card: s.employeeCards }).from(s.users).innerJoin(s.employeeCards, eq(s.employeeCards.userId, s.users.id))
-      .where(and(ne(s.users.role, "CLIENT"), q ? or(ilike(s.users.name, `%${q}%`), ilike(s.users.employeeNumber, `%${q}%`), ilike(s.users.email, `%${q}%`)) : undefined)).orderBy(asc(s.users.employeeNumber)),
+      .where(and(ne(s.users.role, "CLIENT"), q ? or(like(s.users.name, `%${q}%`), like(s.users.employeeNumber, `%${q}%`), like(s.users.email, `%${q}%`)) : undefined)).orderBy(asc(s.users.employeeNumber)),
   ]);
   return (
     <div className="grid gap-5">

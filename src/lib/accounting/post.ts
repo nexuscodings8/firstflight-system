@@ -8,11 +8,12 @@
 // currency and rate so it can be traced back. Entries posted in another currency before RWF accounting are
 // restated, never edited: a reversal in the original currency and a new RWF entry at the rate of that day.
 import { and, desc, eq, inArray, isNull, lte, ne, notInArray, sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { MySql2Database } from "drizzle-orm/mysql2";
 import * as s from "../../db/schema";
 import { toRwf } from "../fx-calc";
+import { nextCounter } from "../counter";
 
-type Db = NodePgDatabase<typeof s>;
+type Db = MySql2Database<typeof s>;
 export type X = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Line = { code?: string; accountId?: string; debit?: number; credit?: number; memo?: string }; // amounts in cents
 
@@ -46,13 +47,22 @@ export function rwfLines(lines: Line[], rate: string): Line[] {
 
 async function nextNumber(x: X, prefix: string, date: Date) {
   const key = `${prefix}-${date.getFullYear()}`;
-  const r = await x.execute<{ value: number }>(sql`insert into counters (key, value) values (${key}, 1) on conflict (key) do update set value = counters.value + 1 returning value`);
-  return `${prefix}-${date.getFullYear()}-${String(Number(r.rows[0].value)).padStart(4, "0")}`;
+  return `${prefix}-${date.getFullYear()}-${String(await nextCounter(x as never, key)).padStart(4, "0")}`;
 }
 
 async function accountIds(x: X, codes: string[]) {
   const rows = codes.length ? await x.select({ id: s.ledgerAccounts.id, code: s.ledgerAccounts.code }).from(s.ledgerAccounts).where(inArray(s.ledgerAccounts.code, codes)) : [];
   return new Map(rows.map((r) => [r.code, r.id]));
+}
+
+/** The lines of an entry (zero lines dropped), refused unless debits equal credits over at least two lines.
+ * (Double entry is enforced here and re-checked in the database right after posting: MariaDB can't defer a
+ * check to commit time as PostgreSQL did.) */
+export function balancedLines(input: Line[], what: string) {
+  const lines = input.filter((l) => (l.debit ?? 0) > 0 || (l.credit ?? 0) > 0);
+  const dr = lines.reduce((n, l) => n + (l.debit ?? 0), 0), cr = lines.reduce((n, l) => n + (l.credit ?? 0), 0);
+  if (lines.length < 2 || dr !== cr || dr <= 0) throw new Error(`Journal entry for ${what} is not balanced (debits ${dr}, credits ${cr})`);
+  return lines;
 }
 
 /** Posts one balanced entry for a source, or returns the existing one (never a second). */
@@ -62,9 +72,7 @@ export async function postEntry(x: X, e: {
 }) {
   const [existing] = await x.select({ id: s.journalEntries.id, number: s.journalEntries.number }).from(s.journalEntries).where(and(eq(s.journalEntries.sourceType, e.sourceType), eq(s.journalEntries.sourceId, e.sourceId))).limit(1);
   if (existing) return { ...existing, created: false };
-  const lines = e.lines.filter((l) => (l.debit ?? 0) > 0 || (l.credit ?? 0) > 0);
-  const dr = lines.reduce((n, l) => n + (l.debit ?? 0), 0), cr = lines.reduce((n, l) => n + (l.credit ?? 0), 0);
-  if (lines.length < 2 || dr !== cr || dr <= 0) throw new Error(`Unbalanced entry for ${e.sourceType} ${e.sourceId}`);
+  const lines = balancedLines(e.lines, `${e.sourceType} ${e.sourceId}`);
   const ids = await accountIds(x, lines.filter((l) => l.code).map((l) => l.code!));
   const number = await nextNumber(x, "JE", e.date);
   const [je] = await x.insert(s.journalEntries).values({
@@ -78,6 +86,10 @@ export async function postEntry(x: X, e: {
     if (!accountId) throw new Error(`Unknown account ${l.code}`);
     return { entryId: je.id, accountId, debit: c2(l.debit ?? 0), credit: c2(l.credit ?? 0), memo: l.memo ?? null };
   }));
+  // Re-check what the database now holds for this entry (the transaction is rolled back if it doesn't balance).
+  const [chk] = await x.select({ d: sql<string>`coalesce(sum(${s.journalLines.debit}), 0)`, c: sql<string>`coalesce(sum(${s.journalLines.credit}), 0)`, n: sql<number>`count(*)` })
+    .from(s.journalLines).where(eq(s.journalLines.entryId, je.id));
+  if (Number(chk.n) < 2 || chk.d !== chk.c) throw new Error(`Journal entry ${je.number} is not balanced (debits ${chk.d}, credits ${chk.c})`);
   return { ...je, created: true };
 }
 
@@ -241,7 +253,7 @@ export async function accrueCommission(tx: X, commissionId: string, actorId: str
   const target = (OWED.includes(c.status) ? cn(c.amount) : cn(c.paidAmount)) - cn(c.legacyPaid);
   const delta = target - cn(c.accruedAmount);
   if (!delta) return;
-  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.journalEntries).where(and(eq(s.journalEntries.sourceType, "COMMISSION_ACCRUAL"), sql`${s.journalEntries.sourceId} like ${`${c.id}:%`}`));
+  const [{ n }] = await tx.select({ n: sql<number>`count(*)` }).from(s.journalEntries).where(and(eq(s.journalEntries.sourceType, "COMMISSION_ACCRUAL"), sql`${s.journalEntries.sourceId} like ${`${c.id}:%`}`));
   const [k] = await tx.select({ name: s.users.name }).from(s.users).where(eq(s.users.id, c.consultantId));
   const amt = Math.abs(delta), up = delta > 0;
   await postEntry(tx, {
@@ -277,9 +289,9 @@ export async function syncAll(x: X) {
 /** How many verified events have no entry (shown on the accounting dashboard; should be 0). */
 export async function unpostedCount(x: X) {
   const posted = (type: string) => x.select({ id: s.journalEntries.sourceId }).from(s.journalEntries).where(eq(s.journalEntries.sourceType, type));
-  const [a] = await x.select({ n: sql<number>`count(*)::int` }).from(s.payments).where(notInArray(s.payments.id, posted("CLIENT_PAYMENT")));
-  const [b] = await x.select({ n: sql<number>`count(*)::int` }).from(s.commissionPayments).where(notInArray(s.commissionPayments.id, posted("COMMISSION_PAYMENT")));
-  const [c] = await x.select({ n: sql<number>`count(*)::int` }).from(s.expenses).where(notInArray(s.expenses.id, posted("EXPENSE")));
+  const [a] = await x.select({ n: sql<number>`count(*)` }).from(s.payments).where(notInArray(s.payments.id, posted("CLIENT_PAYMENT")));
+  const [b] = await x.select({ n: sql<number>`count(*)` }).from(s.commissionPayments).where(notInArray(s.commissionPayments.id, posted("COMMISSION_PAYMENT")));
+  const [c] = await x.select({ n: sql<number>`count(*)` }).from(s.expenses).where(notInArray(s.expenses.id, posted("EXPENSE")));
   const done = new Set((await posted("REFUND_PAYOUT")).map((r) => r.id));
   const refunds = await x.select({ id: s.refundRequests.id, sched: s.refundRequests.paymentSchedule }).from(s.refundRequests).where(eq(s.refundRequests.kind, "REFUND"));
   const d = refunds.reduce((n, r) => n + (r.sched ?? []).filter((p, i) => p.paidAt && !done.has(`${r.id}:${i}`)).length, 0);

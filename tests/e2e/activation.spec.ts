@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Existing clients registered by staff: welcome email with a secure single-use activation link, statuses staff can
 // follow (and resend), password creation, and the client seeing what was already registered, with no duplicates.
@@ -10,16 +10,6 @@ const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
 const stamp = Date.now();
 const who = { name: "Claudine Uwase", email: `claudine-${stamp}@example.test`, phone: `+25073${String(stamp).slice(-7)}`, password: "Claudine-Pass-2026" };
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -61,7 +51,7 @@ test.describe.serial("existing client registration and portal activation", () =>
     expect(mail.body).toContain("/activate?token=[removed]"); // the stored copy never holds a usable link
     expect(mail.body).not.toContain(new URL(firstLink).searchParams.get("token")!);
     expect(mail.body).not.toMatch(/password: \S+/i); // no password in the email
-    const [t] = await sql<{ email_status: string; email_to: string; days: number }>("select email_status, email_to, round(extract(epoch from (expires_at - created_at)) / 86400)::int days from account_tokens where user_id = (select id from users where email = $1) order by created_at desc limit 1", [who.email]);
+    const [t] = await sql<{ email_status: string; email_to: string; days: number }>("select email_status, email_to, cast(round(timestampdiff(second, created_at, expires_at) / 86400) as signed) days from account_tokens where user_id = (select id from users where email = $1) order by created_at desc limit 1", [who.email]);
     expect([t.email_to, t.days]).toEqual([who.email, 7]);
     expect(["SENT", "SKIPPED", "FAILED"]).toContain(t.email_status);
     await k.close();

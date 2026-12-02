@@ -101,6 +101,6 @@ export async function flagCommissionForReview(tx: Tx, o: { applicationId: string
 
 /** Pending commissions waiting for verification (sidebar count). */
 export async function pendingCount() {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(s.commissions).where(eq(s.commissions.status, "PENDING"));
+  const [r] = await db.select({ n: sql<number>`count(*)` }).from(s.commissions).where(eq(s.commissions.status, "PENDING"));
   return r?.n ?? 0;
 }

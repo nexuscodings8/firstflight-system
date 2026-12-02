@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, like, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 
 const PUB = "PUBLISHED" as const;
@@ -8,7 +8,7 @@ const PUB = "PUBLISHED" as const;
 export async function workCountries() {
   return db
     .select({ id: s.countries.id, name: s.countries.name, slug: s.countries.slug, iso: s.countries.isoCode, blurb: s.countries.blurb,
-      openJobs: sql<number>`count(${s.jobs.id}) filter (where ${s.jobs.status} = 'PUBLISHED' and ${s.jobs.availability} in ('OPEN','CLOSING_SOON'))`.mapWith(Number) })
+      openJobs: sql<number>`count(case when ${s.jobs.status} = 'PUBLISHED' and ${s.jobs.availability} in ('OPEN','CLOSING_SOON') then ${s.jobs.id} end)`.mapWith(Number) })
     .from(s.countries)
     .leftJoin(s.jobs, eq(s.jobs.countryId, s.countries.id))
     .where(and(eq(s.countries.workDestination, true), eq(s.countries.status, PUB)))
@@ -25,7 +25,7 @@ export async function listJobs(f: JobFilter) {
   if (f.category) w.push(eq(s.jobCategories.slug, f.category));
   if (f.availability === "open") w.push(inArray(s.jobs.availability, ["OPEN", "CLOSING_SOON"]));
   else if (f.availability) w.push(eq(s.jobs.availability, f.availability.toUpperCase() as "OPEN"));
-  if (f.q) w.push(or(ilike(s.jobs.title, `%${f.q}%`), ilike(s.jobs.location, `%${f.q}%`))!);
+  if (f.q) w.push(or(like(s.jobs.title, `%${f.q}%`), like(s.jobs.location, `%${f.q}%`))!);
   return db
     .select({ job: s.jobs, country: { name: s.countries.name, slug: s.countries.slug }, category: { name: s.jobCategories.name, slug: s.jobCategories.slug } })
     .from(s.jobs)
@@ -51,7 +51,7 @@ export const getCountryBySlug = (slug: string) =>
 export async function studyContinents() {
   return db
     .select({ id: s.continents.id, name: s.continents.name, slug: s.continents.slug,
-      countries: sql<number>`count(distinct ${s.countries.id}) filter (where ${s.countries.studyDestination} and ${s.countries.status} = 'PUBLISHED')`.mapWith(Number) })
+      countries: sql<number>`count(distinct case when ${s.countries.studyDestination} and ${s.countries.status} = 'PUBLISHED' then ${s.countries.id} end)`.mapWith(Number) })
     .from(s.continents)
     .leftJoin(s.countries, eq(s.countries.continentId, s.continents.id))
     .groupBy(s.continents.id)
@@ -72,7 +72,7 @@ export async function studyCountries(continentSlug: string) {
 
 export async function universitiesIn(countryId: string) {
   return db
-    .select({ uni: s.universities, programs: sql<number>`count(${s.programs.id}) filter (where ${s.programs.status} = 'PUBLISHED')`.mapWith(Number) })
+    .select({ uni: s.universities, programs: sql<number>`count(case when ${s.programs.status} = 'PUBLISHED' then ${s.programs.id} end)`.mapWith(Number) })
     .from(s.universities)
     .leftJoin(s.programs, eq(s.programs.universityId, s.universities.id))
     .where(and(eq(s.universities.countryId, countryId), eq(s.universities.status, PUB)))
@@ -95,11 +95,11 @@ export const getProgram = (slug: string, preview = false) =>
 export type ProgramFilter = { q?: string; country?: string; university?: string; level?: string; intake?: string };
 export async function searchPrograms(f: ProgramFilter) {
   const w: SQL[] = [eq(s.programs.status, PUB), eq(s.universities.status, PUB), eq(s.countries.status, PUB)];
-  if (f.q) w.push(or(ilike(s.programs.name, `%${f.q}%`), ilike(s.universities.name, `%${f.q}%`))!);
+  if (f.q) w.push(or(like(s.programs.name, `%${f.q}%`), like(s.universities.name, `%${f.q}%`))!);
   if (f.country) w.push(eq(s.countries.slug, f.country));
   if (f.university) w.push(eq(s.universities.slug, f.university));
   if (f.level) w.push(eq(s.programs.level, f.level as "MASTER"));
-  if (f.intake) w.push(sql`${f.intake} = any(${s.programs.intakes})`);
+  if (f.intake) w.push(sql`json_contains(${s.programs.intakes}, json_quote(${f.intake}))`);
   return db
     .select({ program: s.programs, uni: { name: s.universities.name, slug: s.universities.slug, city: s.universities.city }, country: { name: s.countries.name, slug: s.countries.slug }, continent: { slug: s.continents.slug } })
     .from(s.programs)
@@ -114,10 +114,10 @@ export async function studyFilterOptions() {
   const [countries, unis, intakes] = await Promise.all([
     db.select({ name: s.countries.name, slug: s.countries.slug }).from(s.countries).where(and(eq(s.countries.studyDestination, true), eq(s.countries.status, PUB))).orderBy(asc(s.countries.name)),
     db.select({ name: s.universities.name, slug: s.universities.slug }).from(s.universities).where(eq(s.universities.status, PUB)).orderBy(asc(s.universities.name)),
-    db.execute<{ intake: string }>(sql`select distinct unnest(intakes) as intake from programs where status = 'PUBLISHED'`),
+    db.select({ intakes: s.programs.intakes }).from(s.programs).where(eq(s.programs.status, PUB)),
   ]);
   const order = (x: string) => { const [m, y] = x.split(" "); return Number(y) * 12 + new Date(`${m} 1, 2000`).getMonth(); };
-  return { countries, unis, intakes: intakes.rows.map((r) => r.intake).sort((a, b) => order(a) - order(b)) };
+  return { countries, unis, intakes: [...new Set(intakes.flatMap((r) => r.intakes ?? []))].sort((a, b) => order(a) - order(b)) };
 }
 
 // ---------- visa ----------

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { VISA_STAGE_LABEL, type VisaStage } from "@/lib/visa-flow";
-import { and, desc, eq, ilike, inArray, isNull, notInArray, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, like, inArray, isNull, notInArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { STAGES, STAGE_LABEL, SERVICE_LABEL, date, label, money } from "@/lib/format";
@@ -23,7 +23,7 @@ export default async function StaffApplications({ searchParams }: { searchParams
   if (stage) w.push(eq(s.applications.stage, stage));
   if (sp.unassigned === "1") w.push(isNull(s.applications.consultantId));
   if (sp.consultant && user.role === "ADMIN") w.push(eq(s.applications.consultantId, sp.consultant));
-  if (q) w.push(or(ilike(s.applications.reference, `%${q.replace(/[%_\\]/g, "")}%`), inArray(s.applications.clientId, db.select({ id: s.users.id }).from(s.users).where(ilike(s.users.name, `%${q.replace(/[%_\\]/g, "")}%`))))!);
+  if (q) w.push(or(like(s.applications.reference, `%${q.replace(/[%_\\]/g, "")}%`), inArray(s.applications.clientId, db.select({ id: s.users.id }).from(s.users).where(like(s.users.name, `%${q.replace(/[%_\\]/g, "")}%`))))!);
   const [rows, consultants] = await Promise.all([
     db.query.applications.findMany({ where: and(...w), orderBy: [desc(s.applications.createdAt)], limit: 300, with: { client: { columns: { name: true } }, consultant: { columns: { name: true } }, checklist: { columns: { state: true } }, invoices: { columns: { status: true, dueDate: true, amount: true, currency: true }, with: { payments: { columns: { amount: true } } } }, amendments: { columns: { status: true, source: true } } } }),
     user.role === "ADMIN" ? db.select({ id: s.users.id, name: s.users.name }).from(s.users).where(and(eq(s.users.role, "CONSULTANT"), eq(s.users.active, true))) : [],

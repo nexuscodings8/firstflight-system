@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Multi-currency payments with RWF accounting: rates with history, the preview before confirming, the payment's
 // permanent snapshot, RWF journals that trace back to the original amount, and the client's RWF summary.
@@ -12,16 +12,6 @@ const who = { name: "Pacifique Mugabo", email: `pacifique-${stamp}@example.test`
 const PDF = path.join(__dirname, "sample.pdf");
 const today = () => new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 10);
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -263,12 +253,13 @@ test.describe.serial("multi-currency payments and RWF accounting", () => {
     const [acc] = await sql<{ cash: string; exp: string }>("select (select id from ledger_accounts where code = '1010') cash, (select id from ledger_accounts where code = '5900') exp");
     const [fin] = await sql<{ id: string }>("select id from users where email = 'finance@firstflight.test'");
     // An entry posted in USD before RWF accounting (2025-03-10, rate then 1,450), and an expense without its RWF value.
-    const [je] = await sql<{ id: string; number: string }>(`with e as (insert into journal_entries (id, number, entry_date, description, currency, source_type, source_id, process, recorded_by_id)
-      values (gen_random_uuid()::text, $1, '2025-03-10T10:00:00+02:00', 'Legacy USD expense', 'USD', 'ADJUSTMENT', $2, 'Legacy', $3) returning id, number),
-      l as (insert into journal_lines (id, entry_id, account_id, debit, credit) select gen_random_uuid()::text, e.id, $4, 100, 0 from e union all select gen_random_uuid()::text, e.id, $5, 0, 100 from e)
-      select id, number from e`, [`JE-LEGACY-${stamp}`, `legacy-${stamp}`, fin.id, acc.exp, acc.cash]);
+    const [{ id: jeId }] = await sql<{ id: string }>("select uuid() id");
+    await sql(`insert into journal_entries (id, number, entry_date, description, currency, source_type, source_id, process, recorded_by_id)
+      values ($1, $2, '2025-03-10 08:00:00', 'Legacy USD expense', 'USD', 'ADJUSTMENT', $3, 'Legacy', $4)`, [jeId, `JE-LEGACY-${stamp}`, `legacy-${stamp}`, fin.id]);
+    await sql(`insert into journal_lines (id, entry_id, account_id, debit, credit) values (uuid(), $1, $2, 100, 0), (uuid(), $1, $3, 0, 100)`, [jeId, acc.exp, acc.cash]);
+    const je = { id: jeId, number: `JE-LEGACY-${stamp}` };
     await sql(`insert into expenses (id, reference, spent_on, account_id, paid_from_id, description, amount, currency, recorded_by_id)
-      values (gen_random_uuid()::text, $1, '2025-03-11T12:00:00+02:00', $2, $3, 'Legacy GBP expense', 50, 'GBP', $4)`, [`EX-LEGACY-${stamp}`, acc.exp, acc.cash, fin.id]);
+      values (uuid(), $1, '2025-03-11 10:00:00', $2, $3, 'Legacy GBP expense', 50, 'GBP', $4)`, [`EX-LEGACY-${stamp}`, acc.exp, acc.cash, fin.id]);
 
     const f = await as(browser, "finance@firstflight.test");
     await f.page.goto("/staff/accounting/rates");

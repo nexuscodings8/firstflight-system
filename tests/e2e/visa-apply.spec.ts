@@ -1,24 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Visa services start a real visa application, the same way as Work Abroad and Study Abroad: requirements are
 // open to everyone; "Apply for This Visa" → register or sign in → the visa application is created and opened.
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
 const stamp = Date.now();
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();

@@ -1,6 +1,7 @@
 "use server";
 // Exchange rate management (Finance and administrators). A rate is never edited: each change is a new rate with
 // the moment it takes effect, so the history stays complete and every payment's snapshot matches it.
+import { txLock } from "@/lib/counter";
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -25,7 +26,7 @@ export async function setRate(_: RState, fd: FormData): Promise<RState> {
   const effectiveFrom = when ? new Date(`${when}:00+02:00`) : new Date();
   if (Number.isNaN(+effectiveFrom)) return { error: "Enter a valid effective date and time." };
   const res = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`fx:${currency}`}))`);
+    await txLock(tx, `fx:${currency}`);
     const [last] = await tx.select().from(s.exchangeRates).where(eq(s.exchangeRates.currency, currency)).orderBy(desc(s.exchangeRates.effectiveFrom)).limit(1);
     // Rate-lock policy: once a currency has a rate, a new one can't take effect before it (history isn't rewritten).
     if (last && +effectiveFrom < +last.effectiveFrom) return { error: `A ${currency} rate already takes effect on ${last.effectiveFrom.toLocaleString("en-GB", { timeZone: "Africa/Kigali" })}. A new rate must take effect after it.` };

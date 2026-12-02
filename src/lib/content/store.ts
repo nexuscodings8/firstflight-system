@@ -1,8 +1,8 @@
 import "server-only";
 // Generic reads for the Content Manager screens. The entity definitions decide which table and columns are used;
 // callers check permissions first.
-import { and, asc, eq, ilike, inArray, sql, type SQL } from "drizzle-orm";
-import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { and, asc, eq, like, inArray, sql, type SQL } from "drizzle-orm";
+import type { MySqlColumn as PgColumn, MySqlTable as PgTable } from "drizzle-orm/mysql-core";
 import { db } from "@/db";
 import { ENTITIES, type Entity, type EntityKey } from "./entities";
 
@@ -15,7 +15,7 @@ export async function listRows(e: Entity, f: { status?: string; q?: string }) {
   const c = cols(e), w: SQL[] = [];
   if (e.hasStatus && f.status && ["DRAFT", "PUBLISHED", "ARCHIVED"].includes(f.status)) w.push(eq(c.status, f.status));
   if (e.hasStatus && !f.status) w.push(inArray(c.status, ["DRAFT", "PUBLISHED"]));
-  if (f.q) w.push(ilike(c[e.titleField], `%${f.q.replace(/[%_\\]/g, (x) => `\\${x}`)}%`));
+  if (f.q) w.push(like(c[e.titleField], `%${f.q.replace(/[%_\\]/g, (x) => `\\${x}`)}%`));
   return (await db.select().from(table(e)).where(w.length ? and(...w) : undefined).orderBy(asc(c[e.orderBy]), asc(c[e.titleField])).limit(500)) as Row[];
 }
 

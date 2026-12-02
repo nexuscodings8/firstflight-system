@@ -95,6 +95,6 @@ export const availableWhere = (services: string[] | null | undefined) => {
 export async function availableCount(services: string[] | null | undefined) {
   const w = availableWhere(services);
   if (!w) return 0;
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(s.applications).where(w);
+  const [r] = await db.select({ n: sql<number>`count(*)` }).from(s.applications).where(w);
   return r?.n ?? 0;
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, like, inArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { date, money, SERVICE_LABEL } from "@/lib/format";
@@ -109,7 +109,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
   const st = sp.status && STATUS_LABEL[sp.status] ? sp.status : "";
   const q = (sp.q ?? "").trim().slice(0, 80);
   const qIds = q ? db.select({ id: s.commissions.id }).from(s.commissions).leftJoin(s.users, eq(s.users.id, s.commissions.clientId)).leftJoin(s.applications, eq(s.applications.id, s.commissions.applicationId))
-    .where(or(ilike(s.users.name, `%${q}%`), ilike(s.applications.reference, `%${q}%`), ilike(s.commissions.reference, `%${q}%`))) : null;
+    .where(or(like(s.users.name, `%${q}%`), like(s.applications.reference, `%${q}%`), like(s.commissions.reference, `%${q}%`))) : null;
   const where = and(kf ? eq(s.commissions.consultantId, kf.id) : undefined, st ? eq(s.commissions.status, st) : undefined, qIds ? inArray(s.commissions.id, qIds) : undefined);
   const [rows, allRecs, allPays, pending, earned] = await Promise.all([
     loadRecords(where),

@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Promotional ads: the animated banner under the main navigation, and its management.
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
@@ -10,16 +10,6 @@ const stamp = Date.now();
 const IMG = path.join(__dirname, "photo.png");
 const d = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, like, inArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { accessOf } from "@/lib/activation";
@@ -17,7 +17,7 @@ export default async function ClientsAccess({ searchParams }: { searchParams: Pr
   const q = (sp.q ?? "").trim().slice(0, 80), want = sp.status ?? "";
   const w: SQL[] = [eq(s.users.role, "CLIENT")];
   if (me.role === "CONSULTANT") w.push(inArray(s.users.id, db.select({ id: s.applications.clientId }).from(s.applications).where(eq(s.applications.consultantId, me.id))));
-  if (q) w.push(or(ilike(s.users.name, `%${q}%`), ilike(s.users.email, `%${q}%`), ilike(s.users.phone, `%${q}%`))!);
+  if (q) w.push(or(like(s.users.name, `%${q}%`), like(s.users.email, `%${q}%`), like(s.users.phone, `%${q}%`))!);
   const clients = await db.query.users.findMany({ where: and(...w), orderBy: [desc(s.users.createdAt)], limit: 300, columns: { id: true, name: true, email: true, phone: true, createdAt: true, activatedAt: true },
     with: { applications: { columns: { id: true, reference: true, origin: true }, orderBy: [desc(s.applications.createdAt)] } } });
   const access = await accessOf(clients.map((c) => c.id));

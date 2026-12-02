@@ -1,6 +1,6 @@
 import { SectionNotices } from "@/components/section-notices";
 import Link from "next/link";
-import { and, asc, desc, eq, ilike, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, like, inArray, ne } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { listConversations } from "@/lib/messaging";
@@ -25,7 +25,7 @@ export default async function Messages({ searchParams }: { searchParams: Promise
   // Search only inside conversations this user may read (the same check as opening them).
   const titles = new Map(convs.map((c) => [c.id, c.title]));
   const hits = q.length >= 2 && convs.length ? await db.query.messages.findMany({
-    where: and(inArray(s.messages.conversationId, convs.map((c) => c.id)), ilike(s.messages.body, `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`)),
+    where: and(inArray(s.messages.conversationId, convs.map((c) => c.id)), like(s.messages.body, `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`)),
     orderBy: [desc(s.messages.createdAt)], limit: 50, with: { author: { columns: { name: true } } },
   }) : [];
   return (

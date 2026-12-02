@@ -45,3 +45,6 @@ storage/
 test-results/
 playwright-report/
 !.env.example
+
+# PostgreSQL → MariaDB export files (contain every record: never commit)
+*.jsonl.gz

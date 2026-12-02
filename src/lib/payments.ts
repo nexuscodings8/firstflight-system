@@ -1,5 +1,6 @@
 import "server-only";
 import { postClientPayment } from "./accounting/post";
+import { dbErrorCode } from "@/db/mariadb-compat";
 import { snapshot, type Snapshot } from "./fx";
 import { amountText, convert, rateText, toRwf } from "./fx-calc";
 import { eq, sql } from "drizzle-orm";
@@ -74,7 +75,7 @@ function fixedSnapshot(cents: number, currency: string, invoiceCurrency: string,
 
 /** Human message for the errors approvePaymentTx throws; null for anything unexpected. */
 export function paymentError(e: unknown, reference: string) {
-  const code = (e as { code?: string }).code ?? (e as { cause?: { code?: string } }).cause?.code;
+  const code = dbErrorCode(e);
   if (code === "OVERPAY") return "That is more than the balance still due on this invoice. Reload the page and check.";
   if (code === "VOID") return "This invoice is void.";
   if (code === "HOLD") return "Refund Request Pending Review – Application Processing Temporarily Suspended. Payments can't be approved until Finance or an administrator decides on the refund request.";

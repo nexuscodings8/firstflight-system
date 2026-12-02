@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { date, label } from "@/lib/format";
@@ -16,7 +16,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const q = (rawQ ?? "").trim().slice(0, 80);
   const role = ROLES.includes(r as Role) ? (r as Role) : undefined;
   const users = await db.select({ id: s.users.id, name: s.users.name, email: s.users.email, phone: s.users.phone, role: s.users.role, active: s.users.active, mustChangePassword: s.users.mustChangePassword, employeeNumber: s.users.employeeNumber, createdAt: s.users.createdAt })
-    .from(s.users).where(and(role ? eq(s.users.role, role) : undefined, q ? or(ilike(s.users.employeeNumber, `%${q}%`), ilike(s.users.name, `%${q}%`), ilike(s.users.email, `%${q}%`)) : undefined)).orderBy(desc(s.users.active), sql`${s.users.role} = 'CLIENT'`, asc(s.users.role), asc(s.users.name)).limit(500);
+    .from(s.users).where(and(role ? eq(s.users.role, role) : undefined, q ? or(like(s.users.employeeNumber, `%${q}%`), like(s.users.name, `%${q}%`), like(s.users.email, `%${q}%`)) : undefined)).orderBy(desc(s.users.active), sql`${s.users.role} = 'CLIENT'`, asc(s.users.role), asc(s.users.name)).limit(500);
   return (
     <div className="grid gap-6">
       <h1 className="text-[clamp(26px,3vw,36px)]">Users</h1>

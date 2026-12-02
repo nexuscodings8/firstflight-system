@@ -1,6 +1,7 @@
 "use server";
 // Record Client Payment: a consultant records money an existing client actually paid (to them or the office,
 // including before the platform). It counts for nothing until Finance or an administrator approves it.
+import { txLock } from "@/lib/counter";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -45,7 +46,7 @@ async function readEntry(fd: FormData, appId: string) {
 
 /** Same reference already recorded (approved, or waiting) on any payment: refused, so nothing is counted twice. */
 async function duplicate(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], reference: string, exceptId?: string) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`payref:${reference.toLowerCase()}`}))`);
+  await txLock(tx, `payref:${reference.toLowerCase()}`);
   const [p] = await tx.select({ id: s.payments.id }).from(s.payments).where(sql`lower(${s.payments.reference}) = lower(${reference}) or lower(${s.payments.reference}) like lower(${`${reference}-%`})`).limit(1);
   if (p) return "already approved as a payment";
   const subs = await tx.select({ id: s.paymentSubmissions.id }).from(s.paymentSubmissions).where(and(sql`lower(${s.paymentSubmissions.reference}) = lower(${reference})`, inArray(s.paymentSubmissions.status, ["PENDING", "CORRECTION"])));

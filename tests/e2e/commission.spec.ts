@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Commissions, client passwords, the separate staff portal and employee numbers.
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
@@ -12,16 +12,6 @@ const LIVE = { timeout: 20_000 };
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const today = () => new Date().toISOString().slice(0, 10);
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
@@ -226,7 +216,7 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     expect(Number(acc[0].d)).toBe(40000);
     // The database refuses a second commission for the same application.
     const [one] = await sql<{ reference: string }>("select reference from commissions where application_id = $1", [apps[0].id]);
-    await expect(sql("insert into commissions (id, reference, kind, consultant_id, client_id, application_id, amount, currency, status, earned_on) select gen_random_uuid()::text, reference || '-X', kind, consultant_id, client_id, application_id, amount, currency, 'EARNED', earned_on from commissions where reference = $1", [one.reference])).rejects.toThrow(/commissions_one_per_service/);
+    await expect(sql("insert into commissions (id, reference, kind, consultant_id, client_id, application_id, amount, currency, status, earned_on) select uuid(), concat(reference, '-X'), kind, consultant_id, client_id, application_id, amount, currency, 'EARNED', earned_on from commissions where reference = $1", [one.reference])).rejects.toThrow(/commissions_one_per_service/);
     await k2.page.goto("/staff/commissions");
     await expect(k2.page.getByTestId("commission-row").filter({ hasText: String(stamp) })).toHaveCount(0);
 

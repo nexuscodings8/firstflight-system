@@ -109,16 +109,16 @@ export async function journal(o: { currency?: string | null; from: string; to: s
   const w: SQL[] = [gte(s.journalEntries.entryDate, day(o.from)), lt(s.journalEntries.entryDate, next(o.to))];
   if (o.currency) w.push(eq(s.journalEntries.currency, o.currency));
   if (o.sourceType) w.push(eq(s.journalEntries.sourceType, o.sourceType));
-  if (o.q) w.push(sql`(${s.journalEntries.number} ilike ${`%${o.q}%`} or ${s.journalEntries.description} ilike ${`%${o.q}%`} or ${s.journalEntries.sourceRef} ilike ${`%${o.q}%`})`);
+  if (o.q) w.push(sql`(${s.journalEntries.number} like ${`%${o.q}%`} or ${s.journalEntries.description} like ${`%${o.q}%`} or ${s.journalEntries.sourceRef} like ${`%${o.q}%`})`);
   return db.query.journalEntries.findMany({ where: and(...w), orderBy: [asc(s.journalEntries.entryDate), asc(s.journalEntries.number)], limit: o.limit ?? 1000,
-    with: { lines: { with: { account: { columns: { code: true, name: true } } } }, recordedBy: { columns: { name: true, employeeNumber: true } }, client: { columns: { name: true } }, application: { columns: { reference: true } } } });
+    with: { lines: { orderBy: [desc(s.journalLines.debit)], with: { account: { columns: { code: true, name: true } } } }, recordedBy: { columns: { name: true, employeeNumber: true } }, client: { columns: { name: true } }, application: { columns: { reference: true } } } });
 }
 
 /** Overview: income, expenses and money movements from the books, plus balances still open in the operations. */
 export async function financialSummary(currency: string, from: string, to: string) {
   const [is, entries, invoices, refundsOpen, commissions] = await Promise.all([
     incomeStatement(currency, from, to),
-    db.select({ type: s.journalEntries.sourceType, n: sql<number>`count(distinct ${s.journalEntries.id})::int`, amount: sql<string>`coalesce(sum(${s.journalLines.debit}),0)` }).from(s.journalEntries)
+    db.select({ type: s.journalEntries.sourceType, n: sql<number>`count(distinct ${s.journalEntries.id})`, amount: sql<string>`coalesce(sum(${s.journalLines.debit}),0)` }).from(s.journalEntries)
       .innerJoin(s.journalLines, eq(s.journalLines.entryId, s.journalEntries.id))
       .where(and(eq(s.journalEntries.currency, currency), gte(s.journalEntries.entryDate, day(from)), lt(s.journalEntries.entryDate, next(to)))).groupBy(s.journalEntries.sourceType),
     db.query.invoices.findMany({ where: and(eq(s.invoices.currency, currency), inArray(s.invoices.status, ["ISSUED", "PARTIALLY_PAID"])), columns: { amount: true }, with: { payments: { columns: { amount: true } } } }),

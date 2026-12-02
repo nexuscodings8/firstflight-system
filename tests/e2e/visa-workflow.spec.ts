@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Dedicated visa processing workflow (six stages, configured per visa category) and consultant payment entry
 // with Finance/Admin approval, both tied to the same schedule, multi-currency snapshots and the books.
@@ -13,16 +13,6 @@ const PDF = path.join(__dirname, "sample.pdf");
 const today = () => new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 10);
 const DOCS = ["Valid passport", "Recent passport photo", "Completed application form", "Bank statements for the last 6 months", "Travel itinerary", "Accommodation details"];
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 const commissionsOf = (id: string) => sql<Record<string, string>>("select c.kind, c.status, c.amount, c.trigger_amount, c.trigger_currency, c.payment_id, c.payment_approved_at, u.email consultant from commissions c join users u on u.id = c.consultant_id where c.application_id = $1", [id]);
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();

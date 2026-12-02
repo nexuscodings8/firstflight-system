@@ -1,14 +1,14 @@
 // Sample data for the TEST environment only. Real listings, guidance and contacts are entered by staff.
 // Run: npm run db:seed   (wipes and re-creates all sample rows)
 import bcrypt from "bcryptjs";
-import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
-import { Pool } from "pg";
+import { connect, createPool } from "./connect";
 import * as s from "./schema";
 import { syncAll } from "../lib/accounting/post";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const db = drizzle(pool, { schema: s });
+const pool = createPool();
+const db = connect(pool);
+const TABLES = ["activities", "notifications", "payments", "invoices", "application_updates", "documents", "checklist_items", "applications", "enquiries", "requirement_items", "visa_guidance", "visa_categories", "programs", "universities", "jobs", "job_categories", "countries", "continents", "promotions", "portfolio_entries", "testimonials", "news_posts", "whatsapp_contacts", "counters", "email_log", "refund_requests", "amendment_requests", "fee_rules", "sessions", "consultant_services", "assignment_requests", "assignment_history", "account_tokens", "settings", "contract_templates", "contracts", "appointments", "payment_submissions", "messages", "conversation_members", "conversations", "case_files", "historical_payments", "loan_requests", "commission_allocations", "commission_payments", "commissions", "journal_lines", "journal_entries", "expenses", "reconciliations", "accounting_adjustments", "employee_cards", "exchange_rates", "currencies", "visa_form_responses", "visa_cases", "visa_forms", "users"];
 const days = (n: number) => new Date(Date.now() + n * 86_400_000);
 const slug = (x: string) => x.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const SAMPLE = "Sample guidance for the test environment: confirm against the official source before publishing.";
@@ -16,13 +16,13 @@ const SAMPLE = "Sample guidance for the test environment: confirm against the of
 async function main() {
   const pw = process.env.SEED_PASSWORD;
   if (!pw || pw.length < 10) throw new Error("Set SEED_PASSWORD (10+ characters) before seeding.");
-  await db.execute(sql`truncate table activities, notifications, payments, invoices, application_updates, documents,
-    checklist_items, applications, enquiries, requirement_items, visa_guidance, visa_categories, programs, universities,
-    jobs, job_categories, countries, continents, promotions, portfolio_entries, testimonials, news_posts, whatsapp_contacts,
-    counters, email_log, refund_requests, amendment_requests, fee_rules, sessions, consultant_services, assignment_requests,
-    assignment_history, account_tokens, settings, contract_templates, contracts, appointments, payment_submissions,
-    messages, conversation_members, conversations, case_files, historical_payments, loan_requests, commission_allocations, commission_payments, commissions, journal_lines, journal_entries, expenses, reconciliations,
-    accounting_adjustments, employee_cards, exchange_rates, currencies, visa_form_responses, visa_cases, visa_forms, users restart identity cascade`);
+  // Empty every sample table (foreign-key checks off on this one connection while emptying).
+  const c = await pool.getConnection();
+  try {
+    await c.query("SET FOREIGN_KEY_CHECKS = 0");
+    for (const t of TABLES) await c.query(`TRUNCATE TABLE \`${t}\``);
+    await c.query("SET FOREIGN_KEY_CHECKS = 1");
+  } finally { c.release(); }
   await db.execute(sql`alter sequence employee_number_seq restart with 1`);
 
   // ---------- people ----------

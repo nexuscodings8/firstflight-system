@@ -1,7 +1,7 @@
 import "server-only";
 // Consultant payment entry: the instalment table a consultant picks from, and the applications they may record
 // payments for (only clients they're assigned to; administrators may record for any client).
-import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, like, or, sql, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { planConfirmed, type FeePlan } from "./fees";
 import { conditionOf, conditionText } from "./schedule";
@@ -31,7 +31,7 @@ export async function searchClients(user: { id: string; role: string }, q: strin
   const w: SQL[] = [];
   if (user.role === "CONSULTANT") w.push(eq(s.applications.consultantId, user.id));
   const t = q.trim();
-  if (t) { const like = `%${t}%`; w.push(or(ilike(s.users.name, like), ilike(s.users.email, like), ilike(s.users.phone, like), ilike(s.applications.reference, like))!); }
+  if (t) { const pat = `%${t}%`; w.push(or(like(s.users.name, pat), like(s.users.email, pat), like(s.users.phone, pat), like(s.applications.reference, pat))!); }
   return db.select({ id: s.applications.id, reference: s.applications.reference, service: s.applications.service, status: s.applications.status, selection: s.applications.selection, clientName: s.users.name, clientEmail: s.users.email, createdAt: s.applications.createdAt })
     .from(s.applications).innerJoin(s.users, eq(s.users.id, s.applications.clientId)).where(w.length ? and(...w) : sql`true`).orderBy(desc(s.applications.createdAt)).limit(30);
 }

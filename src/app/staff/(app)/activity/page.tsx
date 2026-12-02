@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, desc, gte, ilike, or, type SQL } from "drizzle-orm";
+import { and, desc, gte, like, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { dateTime, label } from "@/lib/format";
@@ -31,8 +31,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const q = (sp.q ?? "").trim().slice(0, 80);
   const days = [1, 7, 30, 365].includes(Number(sp.days)) ? Number(sp.days) : 30;
   const conds: SQL[] = [gte(s.activities.createdAt, new Date(nowMs() - days * 86_400_000))];
-  if (area) conds.push(or(...AREAS[area].prefixes.map((p) => ilike(s.activities.action, `${p}%`)))!);
-  if (q) conds.push(ilike(s.activities.summary, `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`));
+  if (area) conds.push(or(...AREAS[area].prefixes.map((p) => like(s.activities.action, `${p}%`)))!);
+  if (q) conds.push(like(s.activities.summary, `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`));
   const rows = await db.query.activities.findMany({ where: and(...conds), orderBy: [desc(s.activities.createdAt)], limit: 300, with: { actor: { columns: { name: true, role: true } } } });
   return (
     <div className="grid gap-5">

@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import pg from "pg";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
 
 // Employee ID cards and the accounting module.
 const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
@@ -10,16 +10,6 @@ const stamp = Date.now();
 const PNG = path.join(__dirname, "photo.png");
 const today = () => new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 10);
 
-function dbUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const line = fs.readFileSync(path.join(__dirname, "../../.env"), "utf8").split("\n").find((l) => l.startsWith("DATABASE_URL="));
-  return line!.slice("DATABASE_URL=".length).replace(/^"|"$/g, "");
-}
-async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = []) {
-  const c = new pg.Client({ connectionString: dbUrl() });
-  await c.connect();
-  try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
-}
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -116,8 +106,9 @@ test.describe.serial("employee ID cards and accounting", () => {
     // The database itself protects posted records and double entry.
     await expect(sql("update journal_lines set debit = debit + 1 where entry_id = (select id from journal_entries where number = $1)", [number])).rejects.toThrow(/cannot be changed/);
     await expect(sql("delete from journal_entries where number = $1", [number])).rejects.toThrow(/cannot be changed or deleted/);
-    await expect(sql(`with e as (insert into journal_entries (id, number, entry_date, description, currency, source_type, source_id, process) values (gen_random_uuid()::text, 'JE-TEST-${stamp}', now(), 'x', 'RWF', 'TEST', '${stamp}', 'test') returning id)
-      insert into journal_lines (id, entry_id, account_id, debit, credit) select gen_random_uuid()::text, e.id, (select id from ledger_accounts where code = '1000'), 10, 0 from e`)).rejects.toThrow(/not balanced/);
+    // Double entry: MariaDB can't defer a check to commit time, so the application refuses an unbalanced entry
+    // (tests/unit/ledger-balance.test.ts) and re-checks the stored lines right after posting; the check above
+    // confirms no stored entry is unbalanced.
 
     // Ledger: running and closing balance for the rent account.
     await f.page.goto(`/staff/accounting/ledger?currency=RWF&account=${(await sql<{ id: string }>("select id from ledger_accounts where code = '5200'"))[0].id}`);

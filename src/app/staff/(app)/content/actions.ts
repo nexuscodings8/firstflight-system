@@ -2,6 +2,7 @@
 // Content Manager writes. Every action: checks the role on the server, validates against the entity definition,
 // saves, and records who changed what in the activity history.
 import { revalidatePath } from "next/cache";
+import { dbErrorCode } from "@/db/mariadb-compat";
 import { redirect } from "next/navigation";
 import { and, asc, eq, gt, lt, desc } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -17,7 +18,7 @@ const CONTENT_ROLES = ["CONTENT_MANAGER", "ADMIN"] as const;
 const str = (fd: FormData, k: string, n = 200) => String(fd.get(k) ?? "").trim().slice(0, n);
 
 function friendly(e: unknown, entity: Entity) {
-  const code = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code;
+  const code = dbErrorCode(e);
   if (code === "23505") return entity.key === "countries" ? "That country already exists in the catalogue." : `A ${entity.singular} with this name already exists.`;
   if (code === "23503") return `This ${entity.singular} is still used elsewhere (for example by listings or applications). Archive it instead.`;
   return null;

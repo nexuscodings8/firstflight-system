@@ -56,7 +56,7 @@ export async function listConversations(user: CurrentUser) {
   const visible = convs.filter((c) => canUseConversation(user, c, c.members.some((m) => m.userId === user.id), c.application ?? null));
   const unread = new Map<string, number>();
   if (visible.length) {
-    const rows = await db.select({ id: s.messages.conversationId, n: sql<number>`count(*)::int` }).from(s.messages)
+    const rows = await db.select({ id: s.messages.conversationId, n: sql<number>`count(*)` }).from(s.messages)
       .leftJoin(s.conversationMembers, and(eq(s.conversationMembers.conversationId, s.messages.conversationId), eq(s.conversationMembers.userId, user.id)))
       .where(and(inArray(s.messages.conversationId, visible.map((c) => c.id)), ne(s.messages.authorId, user.id), or(sql`${s.conversationMembers.lastReadAt} is null`, gt(s.messages.createdAt, s.conversationMembers.lastReadAt))))
       .groupBy(s.messages.conversationId);

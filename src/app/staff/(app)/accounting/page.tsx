@@ -16,7 +16,7 @@ export default async function AccountingDashboard({ searchParams }: { searchPara
   const p = await periodOf(await searchParams);
   const [is, bs, tb, unposted, pending, recent] = await Promise.all([
     incomeStatement(p.currency, p.from, p.to), balanceSheet(p.currency, p.to), trialBalance(p.currency, p.to), unpostedCount(db),
-    db.select({ n: sql<number>`count(*)::int` }).from(s.accountingAdjustments).where(eq(s.accountingAdjustments.status, "PENDING")),
+    db.select({ n: sql<number>`count(*)` }).from(s.accountingAdjustments).where(eq(s.accountingAdjustments.status, "PENDING")),
     db.query.journalEntries.findMany({ where: eq(s.journalEntries.currency, p.currency), orderBy: [desc(s.journalEntries.createdAt)], limit: 8, with: { lines: { columns: { debit: true } } } }),
   ]);
   const cash = bs.assets.filter((a) => ["1000", "1010", "1020", "1030"].includes(a.code));
