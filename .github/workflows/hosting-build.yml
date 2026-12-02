@@ -1,0 +1,37 @@
+# Builds the site for the DirectAdmin hosting (which doesn't have enough memory to build Next.js itself) and
+# publishes the finished build as the "hosting-build" release download. The server fetches it with
+# scripts/fetch-build.sh. No database or secret is needed to build.
+name: Hosting build
+on:
+  push:
+    branches: [mysql]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build
+        run: npx next build
+        env:
+          DATABASE_URL: mysql://build:build@127.0.0.1:3306/build # not connected during the build
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Package
+        run: |
+          echo "$GITHUB_SHA" > .next/BUILD_COMMIT
+          tar -czf next-build.tar.gz --exclude=./cache -C .next .
+          ls -lh next-build.tar.gz
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view hosting-build >/dev/null 2>&1 || gh release create hosting-build --title "Hosting build" --notes "Finished build for the DirectAdmin hosting (branch mysql). Fetched by scripts/fetch-build.sh." --target mysql --prerelease
+          gh release upload hosting-build next-build.tar.gz --clobber
+          gh release edit hosting-build --notes "Finished build of commit $GITHUB_SHA (branch mysql). Fetched by scripts/fetch-build.sh."

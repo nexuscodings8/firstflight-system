@@ -48,3 +48,6 @@ playwright-report/
 
 # PostgreSQL → MariaDB export files (contain every record: never commit)
 *.jsonl.gz
+/.next.new/
+/.next.old/
+/tmp/

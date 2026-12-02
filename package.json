@@ -17,7 +17,8 @@
     "render-build": "npm run db:ensure && npm run db:migrate && npm run db:seed-if-empty && npm run db:ledger-sync && next build",
     "db:ledger-sync": "tsx --env-file-if-exists=.env scripts/ledger-sync.ts",
     "hosting-build": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && next build",
-    "db:copy-from-postgres": "tsx --env-file-if-exists=.env scripts/pg-to-mariadb.ts"
+    "db:copy-from-postgres": "tsx --env-file-if-exists=.env scripts/pg-to-mariadb.ts",
+    "hosting-update": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && bash scripts/fetch-build.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
