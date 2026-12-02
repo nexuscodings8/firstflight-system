@@ -163,7 +163,7 @@ test.describe.serial("launch paths", () => {
 
   test("expired promotions never appear; live ones do", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("September intake: application support")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Promotions" }).getByText("September intake: application support")).toHaveCount(1);
     await expect(page.getByText("Expired promotion (test)")).toHaveCount(0);
   });
 

@@ -133,7 +133,7 @@ export const ENTITIES: Record<EntityKey, Entity> = {
   },
   promotions: {
     key: "promotions", group: "Website", singular: "promotion", plural: "Promotions", table: s.promotions, titleField: "title", hasStatus: true,
-    help: "Published promotions show on the home page between their start and end dates, then disappear automatically.",
+    help: "Published promotions show in the animated ads banner under the website navigation between their start and end dates, then disappear automatically. Add the image, display order and preview under Promotional ads.",
     fields: [
       { name: "title", label: "Headline", type: "text", required: true, max: 100 },
       { name: "ctaLabel", label: "Button text", type: "text", required: true, max: 40 },

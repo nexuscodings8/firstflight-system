@@ -16,6 +16,18 @@ describe("commission account", () => {
   });
 });
 
+describe("reversed commissions", () => {
+  it("a reversed commission no longer counts as earned, except what was already paid (recovered by a deduction)", () => {
+    const unpaid = summarize([rec("r", "SERVICE", "REVERSED", "20000")], []);
+    expect(unpaid).toMatchObject({ earned: 0, outstanding: 0, cancelled: 2_000_000, payable: 0 });
+    const paid = summarize([rec("r", "SERVICE", "REVERSED", "20000", "20000"), rec("x", "ADJUSTMENT", "ADJUSTED", "-20000")], [{ amount: "20000" }]);
+    expect(paid).toMatchObject({ earned: 2_000_000, adjustments: -2_000_000, paid: 2_000_000, outstanding: -2_000_000 });
+  });
+  it("a reversed record is never paid again", () => {
+    expect(allocate([rec("r", "SERVICE", "REVERSED", "20000")], 100)).toHaveProperty("error");
+  });
+});
+
 describe("commission payment allocation", () => {
   const recs = [rec("old", "SERVICE", "APPROVED", "20000", "0", 1), rec("new", "SERVICE", "APPROVED", "20000", "0", 5), rec("ded", "ADJUSTMENT", "ADJUSTED", "-5000", "0", 3), rec("earned", "SERVICE", "EARNED", "20000")];
   it("settles deductions first, then the oldest record, partial on the next", () => {

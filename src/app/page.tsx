@@ -35,20 +35,6 @@ export default async function Home() {
         </div>
       </section>
 
-      {c.promos.length > 0 && (
-        <section aria-labelledby="promos" className="wrap mt-12">
-          <h2 id="promos" className="text-2xl sm:text-3xl">Current promotions</h2>
-          <div className="mt-5 grid gap-4 md:grid-cols-2">
-            {c.promos.map((p) => (
-              <div key={p.id} className="flex flex-col justify-between gap-4 rounded-2xl bg-gold p-6 sm:flex-row sm:items-center">
-                <div><h3 className="text-xl">{p.title}</h3><p className="mt-1 text-ink/85">{p.body}</p><p className="mt-2 text-sm font-semibold">Until {date(p.expiresAt)}</p></div>
-                <Link href={p.ctaUrl} className="btn-primary shrink-0">{p.ctaLabel}</Link>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       <section aria-labelledby="featured" className="wrap mt-14">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 id="featured" className="text-2xl sm:text-3xl">Featured opportunities</h2>

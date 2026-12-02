@@ -168,7 +168,7 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await n.close();
   });
 
-  test("clients served before the platform are credited to the consultant who served them, not to whoever entered them", async ({ browser }) => {
+  test("clients served before the platform: no commission at registration; one when Finance validates the initial payment, credited to the consultant who served them", async ({ browser }) => {
     const k2 = await as(browser, "consultant2@firstflight.test"); // Yves registers; the commission consultant served them
     for (const i of [1, 2]) {
       await k2.page.goto("/staff/clients/new?existing=1");
@@ -179,7 +179,7 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
       const served = k2.page.getByLabel("Consultant Who Served This Client");
       await expect(served.locator("option", { hasText: "Yves Ndayisaba (you)" })).toHaveCount(1);
       await served.selectOption((await served.locator("option", { hasText: cons.name }).getAttribute("value"))!);
-      await k2.page.getByLabel("Actual current stage").selectOption("COMPLETED");
+      await k2.page.getByLabel("Actual current stage").selectOption("PROCESSING");
       await k2.page.getByLabel("Date this stage was reached (if known)").fill(daysAgo(40 - i));
       await k2.page.getByLabel("Currency").selectOption("USD");
       const pay = k2.page.getByTestId("previous-payment").first();
@@ -191,19 +191,42 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
       await k2.page.getByLabel("Offer letter", { exact: true }).setInputFiles(PDF);
       await k2.page.getByLabel("Visa", { exact: true }).setInputFiles(PDF);
       await k2.page.getByRole("button", { name: "Register existing client" }).click();
-      await ok(k2.page, /open at Completed/);
+      await ok(k2.page, /open at Processing/);
     }
-    // One pending commission each, at the standard rate, for the consultant who served them; none for Yves.
+    // Registered, but the initial payment isn't approved yet: no commission.
     const f = await as(browser, "finance@firstflight.test");
     await f.page.goto(`/staff/commissions?q=${encodeURIComponent(`Served Client`)}`);
     const rows = f.page.getByRole("region", { name: "All commission records" }).getByTestId("commission-row").filter({ hasText: String(stamp) });
+    await expect(rows).toHaveCount(0);
+    // Finance confirms each schedule and validates the previous payment that settles instalment 1: the commission is generated.
+    const apps = await sql<{ id: string }>("select a.id from applications a join users u on u.id = a.client_id where u.email like $1 order by u.email", [`served%-${stamp}@example.test`]);
+    expect(apps).toHaveLength(2);
+    for (const { id } of apps) {
+      await f.page.goto(`/staff/applications/${id}`);
+      const sr = f.page.getByTestId("schedule-row");
+      await sr.nth(0).getByLabel(/Paid before the platform/).check();
+      await f.page.getByRole("button", { name: "Confirm schedule and issue the first invoice" }).click();
+      await expect(f.page.getByRole("status").first()).toBeVisible();
+      await f.page.reload();
+      await f.page.getByTestId("historical-payment").first().getByRole("button", { name: "Validate payment" }).click();
+      await ok(f.page, /Validated against instalment 1/);
+    }
+    await f.page.goto(`/staff/commissions?q=${encodeURIComponent(`Served Client`)}`);
     await expect(rows).toHaveCount(2);
     for (const r of await rows.all()) {
       await expect(r).toContainText(cons.name);
       await expect(r).not.toContainText("Yves Ndayisaba");
       await expect(r.getByTestId("commission-amount")).toHaveText("20,000 RWF");
-      await expect(r.getByTestId("commission-status")).toHaveText("Pending verification");
+      await expect(r.getByTestId("commission-status")).toHaveText("Approved / Earned");
+      await expect(r.getByTestId("commission-trigger")).toContainText("450");
+      await expect(r.getByTestId("commission-approved-on")).not.toHaveText("-");
     }
+    // Earned at once: booked as owed (Dr Consultant commissions, Cr Commissions payable).
+    const acc = await sql<{ d: string }>("select sum(l.debit)::text d from journal_entries e join journal_lines l on l.entry_id = e.id join ledger_accounts ac on ac.id = l.account_id where e.source_type = 'COMMISSION_ACCRUAL' and ac.code = '5000' and e.source_ref in (select reference from commissions where application_id = any($1))", [apps.map((a) => a.id)]);
+    expect(Number(acc[0].d)).toBe(40000);
+    // The database refuses a second commission for the same application.
+    const [one] = await sql<{ reference: string }>("select reference from commissions where application_id = $1", [apps[0].id]);
+    await expect(sql("insert into commissions (id, reference, kind, consultant_id, client_id, application_id, amount, currency, status, earned_on) select gen_random_uuid()::text, reference || '-X', kind, consultant_id, client_id, application_id, amount, currency, 'EARNED', earned_on from commissions where reference = $1", [one.reference])).rejects.toThrow(/commissions_one_per_service/);
     await k2.page.goto("/staff/commissions");
     await expect(k2.page.getByTestId("commission-row").filter({ hasText: String(stamp) })).toHaveCount(0);
 
@@ -227,21 +250,19 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await f.close(); await k2.close(); await a.close();
   });
 
-  test("verify, approve, partial and full payments, an adjustment; the consultant's balance and history follow, live", async ({ browser }) => {
+  test("approve, partial and full payments, an adjustment; the consultant's balance and history follow, live", async ({ browser }) => {
     const n = await as(browser, cons.email, cons.password);
     await n.page.goto("/staff/commissions");
     await expect(n.page.getByRole("heading", { name: "My Commissions" })).toBeVisible();
-    await expect(n.page.getByTestId("sum-pending")).toHaveText("40,000 RWF");
-    await expect(n.page.getByTestId("sum-outstanding")).toHaveText("0 RWF");
-    await expect(n.page.getByRole("button", { name: /Verify|Approve|Record commission payment/ })).toHaveCount(0); // read-only for consultants
+    await expect(n.page.getByText(/as soon as Finance approves the payment that settles the client's initial instalment/)).toBeVisible();
+    await expect(n.page.getByTestId("sum-pending")).toHaveText("0 RWF");
+    await expect(n.page.getByTestId("sum-earned")).toHaveText("40,000 RWF");
+    await expect(n.page.getByTestId("sum-outstanding")).toHaveText("40,000 RWF");
+    await expect(n.page.getByRole("button", { name: /Verify|Approve|Record commission payment|Reverse/ })).toHaveCount(0); // read-only for consultants
+    await expect(n.page.getByTestId("commission-approved-on")).toHaveCount(2);
 
     const f = await as(browser, "finance@firstflight.test");
     await f.page.goto("/staff/commissions");
-    const pv = f.page.getByRole("region", { name: /Pending verification/ });
-    for (const r of await pv.getByTestId("commission-row").filter({ hasText: cons.name }).all()) await r.getByRole("checkbox").check();
-    await pv.getByRole("button", { name: "Verify selected" }).click();
-    await ok(f.page, "2 commissions verified");
-    await f.page.reload();
     const ap = f.page.getByRole("region", { name: /Earned, to approve/ });
     for (const r of await ap.getByTestId("commission-row").filter({ hasText: cons.name }).all()) await r.getByRole("checkbox").check();
     await ap.getByRole("button", { name: "Approve selected for payment" }).click();
@@ -305,11 +326,13 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await expect(hist.last()).toContainText("Balance after: 25,000 RWF");
     await expect(n.page.getByRole("region", { name: "Adjustments" })).toContainText("Advance already received in cash");
 
-    // Both payments are in the books as commission expense.
+    // Both payments clear the commissions payable booked when the commissions were earned.
     await f.page.goto(`/staff/accounting/journal?currency=RWF&source=COMMISSION_PAYMENT&q=${encodeURIComponent(cons.name)}&from=2020-01-01`);
     await expect(f.page.getByTestId("journal-entry")).toHaveCount(2);
     await expect(f.page.getByTestId("journal-totals")).toContainText("debits 35,000.00 RWF");
-    await expect(f.page.getByTestId("journal-entry").first()).toContainText("Consultant commissions");
+    await expect(f.page.getByTestId("journal-entry").first()).toContainText("Commissions payable");
+    const pay2100 = await sql<{ bal: string }>("select coalesce(sum(l.credit - l.debit), 0)::text bal from journal_lines l join ledger_accounts ac on ac.id = l.account_id join journal_entries e on e.id = l.entry_id where ac.code = '2100' and (e.source_ref in (select reference from commissions c join users u on u.id = c.consultant_id where u.email = $1) or e.source_ref in (select reference from commission_payments p join users u on u.id = p.consultant_id where u.email = $1))", [cons.email]);
+    expect(Number(pay2100[0].bal)).toBe(0); // earned 40,000 − deduction 5,000 − paid 35,000
 
     // Report and audit.
     await f.page.goto("/staff/commissions/report");
@@ -318,13 +341,50 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await expect(rr).toContainText("35,000 RWF");
     const csv = await f.page.request.get(`/staff/commissions/report/csv?from=${daysAgo(60)}&to=${today()}`);
     expect(csv.status()).toBe(200);
-    expect(await csv.text()).toContain(`${consEmp},${cons.name},2,40000.00,0.00,-5000.00,35000.00,0.00`);
+    const text = await csv.text();
+    expect(text).toContain(`${consEmp},${cons.name},2,40000.00,0.00,-5000.00,0.00,35000.00,0.00`);
+    expect(text).toContain("Initial payment,Currency,Payment approved");
+    expect(text).toMatch(new RegExp(`CM-\\d{4}-\\d{4},${cons.name},Served Client 1 ${stamp},FF-SA-\\d{4}-\\d{4},STUDY,450.00,USD,\\d{4}-\\d{2}-\\d{2},20000.00,Paid,`));
+    await expect(f.page.getByTestId("commission-report-details")).toContainText(`Served Client 1 ${stamp}`);
     expect((await n.page.request.get(`/staff/commissions/report/csv?from=${daysAgo(60)}&to=${today()}`)).status()).toBe(404);
     const a = await as(browser, "admin@firstflight.test");
     await a.page.goto("/staff/activity?q=" + encodeURIComponent(cons.name));
     await expect(a.page.getByText(/recorded commission payment CP-\d{4}-\d{4} of 15,000 RWF/).first()).toBeVisible();
     await expect(a.page.getByText(/deducted 5,000 RWF from .*Advance already received in cash/).first()).toBeVisible();
-    await expect(a.page.getByText(/verified commission CM-/).first()).toBeVisible();
+    await expect(a.page.getByText(/Commission CM-\d{4}-\d{4} of 20,000 RWF earned by .*: Finance approved the initial payment/).first()).toBeVisible();
+    await n.close(); await f.close(); await a.close();
+  });
+
+  test("a refunded initial payment: Finance reverses the commission (reason required, audited); what was paid becomes a deduction", async ({ browser }) => {
+    const f = await as(browser, "finance@firstflight.test");
+    await f.page.goto(`/staff/commissions?consultant=${(await sql<{ id: string }>("select id from users where email = $1", [cons.email]))[0].id}`);
+    const rv = f.page.getByRole("region", { name: "Reverse a commission" });
+    const [c1] = await sql<{ reference: string; paid_amount: string }>("select c.reference, c.paid_amount from commissions c join users u on u.id = c.client_id where u.email = $1 and c.kind = 'SERVICE'", [`served1-${stamp}@example.test`]);
+    expect(c1.paid_amount).toBe("20000.00");
+    await rv.getByLabel("Commission").selectOption((await rv.getByLabel("Commission").locator("option", { hasText: c1.reference }).getAttribute("value"))!);
+    await rv.getByLabel("Reason").fill("x");
+    await rv.getByRole("button", { name: "Reverse commission" }).click();
+    await alert(f.page, "Give the reason for the reversal");
+    await rv.getByLabel("Reason").fill("Initial payment refunded to the client");
+    await rv.getByRole("button", { name: "Reverse commission" }).click();
+    await ok(f.page, new RegExp(`Commission ${c1.reference} reversed. 20,000 RWF already paid is deducted from the next commissions`));
+    const [r] = await sql<{ status: string; cancel_reason: string }>("select status, cancel_reason from commissions where reference = $1", [c1.reference]);
+    expect(r).toEqual({ status: "REVERSED", cancel_reason: "Initial payment refunded to the client" });
+    const [rec] = await sql<{ amount: string; status: string }>("select amount, status from commissions where kind = 'ADJUSTMENT' and reason like $1", [`Recovery of ${c1.reference}%`]);
+    expect(rec).toEqual({ amount: "-20000.00", status: "ADJUSTED" });
+    // Reversing again is refused; the books follow (the deduction reduces the expense and the payable).
+    expect((await sql("select 1 from journal_entries where source_type = 'COMMISSION_ACCRUAL' and description like $1", [`Commission no longer owed%`])).length).toBeGreaterThan(0);
+    await f.page.reload();
+    await expect(f.page.getByRole("region", { name: "All commission records" }).locator(`[data-testid="commission-row"][data-ref="${c1.reference}"]`).getByTestId("commission-status").first()).toHaveText("Reversed");
+
+    const n = await as(browser, cons.email, cons.password);
+    await n.page.goto("/staff/commissions");
+    await expect(n.page.getByTestId("sum-outstanding")).toHaveText("-20,000 RWF");
+    await expect(n.page.getByText(/Recovery of CM-/)).toBeVisible();
+    await expect(n.page.getByRole("button", { name: "Reverse commission" })).toHaveCount(0);
+    const a = await as(browser, "admin@firstflight.test");
+    await a.page.goto("/staff/activity?q=" + encodeURIComponent("reversed commission"));
+    await expect(a.page.getByText(new RegExp(`reversed commission ${c1.reference} \\(20,000 RWF\\): Initial payment refunded`)).first()).toBeVisible();
     await n.close(); await f.close(); await a.close();
   });
 
@@ -337,9 +397,12 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await ok(a.page, "Standard commission set to 25,000 RWF");
     await a.page.reload();
     await expect(a.page.getByTestId("commission-rate")).toHaveText("25,000 RWF");
+    await expect(a.page.getByTestId("commission-every")).toHaveText("no commission");
     await a.page.locator("#rate").fill("20000");
     await a.page.getByRole("button", { name: "Save commission amount" }).click();
     await ok(a.page, "Standard commission set to 20,000 RWF");
+    await a.page.reload();
+    await expect(a.page.getByTestId("commission-every")).toHaveText("no commission");
     await a.page.goto("/staff/activity?q=" + encodeURIComponent("changed the standard commission"));
     await expect(a.page.getByText(/changed the standard commission from 20,000 RWF to 25,000 RWF/).first()).toBeVisible();
     await a.close();

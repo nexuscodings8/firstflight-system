@@ -806,7 +806,12 @@ export const promotions = pgTable("promotions", {
   ctaUrl: text("cta_url").notNull(),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  status: publishStatus("status").notNull().default("DRAFT"),
+  status: publishStatus("status").notNull().default("DRAFT"), // PUBLISHED = active
+  // Promotional ads (the animated banner under the navigation bar).
+  imageKey: text("image_key"), imageName: text("image_name"), imageMime: text("image_mime"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  updatedById: text("updated_by_id").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
   createdAt: created(),
 });
 
@@ -1042,12 +1047,19 @@ export const commissions = pgTable("commissions", {
   verifiedById: text("verified_by_id").references(() => users.id), verifiedAt: timestamp("verified_at", { withTimezone: true }),
   approvedById: text("approved_by_id").references(() => users.id), approvedAt: timestamp("approved_at", { withTimezone: true }),
   cancelledById: text("cancelled_by_id").references(() => users.id), cancelledAt: timestamp("cancelled_at", { withTimezone: true }), cancelReason: text("cancel_reason"),
+  // The approved payment that earned it (the client's initial instalment), with its amount and approval time.
+  paymentId: text("payment_id").references(() => payments.id), invoiceId: text("invoice_id").references(() => invoices.id),
+  triggerAmount: numeric("trigger_amount", { precision: 14, scale: 2 }), triggerCurrency: text("trigger_currency"), paymentApprovedAt: timestamp("payment_approved_at", { withTimezone: true }),
+  // Accrual accounting: amount currently booked as "Commissions payable"; legacyPaid = paid before accrual began.
+  accruedAmount: numeric("accrued_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  legacyPaid: numeric("legacy_paid", { precision: 14, scale: 2 }).notNull().default("0"),
   createdById: text("created_by_id").references(() => users.id),
   createdAt: created(),
   updatedAt: updated(),
 }, (t) => [
   index("commissions_consultant_idx").on(t.consultantId),
-  uniqueIndex("commissions_one_per_service").on(t.applicationId).where(sql`kind = 'SERVICE' and status <> 'CANCELLED'`),
+  uniqueIndex("commissions_one_per_instalment").on(t.applicationId, t.invoiceId).where(sql`kind = 'INSTALMENT' and status not in ('CANCELLED', 'REVERSED')`),
+  uniqueIndex("commissions_one_per_service").on(t.applicationId).where(sql`kind = 'SERVICE' and status not in ('CANCELLED', 'REVERSED')`),
 ]);
 
 export const commissionPayments = pgTable("commission_payments", {

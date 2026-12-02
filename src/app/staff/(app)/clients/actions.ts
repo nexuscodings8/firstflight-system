@@ -18,7 +18,6 @@ import { STAGES, STAGE_LABEL, type Stage } from "@/lib/format";
 import { fromCents, normaliseRef, parseAmount } from "@/lib/finance";
 import { isErr, storeUpload } from "@/lib/upload";
 import { needsOffer } from "@/lib/schedule";
-import { recordServiceCommission } from "@/lib/commissions";
 import { SERVICE_LABEL } from "@/lib/format";
 
 export type ClientState = { ok?: string; error?: string; link?: string; applicationId?: string } | undefined;
@@ -162,7 +161,6 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
         changes: { importedStage: [null, h.stage] } });
       if (h.payments.length) await notify(tx, { role: "FINANCE", title: "Previous payments to validate", body: `${a.reference}: ${h.payments.length} payment(s) made before the platform. Confirm the schedule and validate them.`, link: `/staff/applications/${a.id}#historical` });
       // Already completed before the platform: the serving consultant's commission is recorded now (pending verification).
-      if (h.stage === "COMPLETED") await recordServiceCommission(tx, { applicationId: a.id, actorId: me.id, earnedOn: h.reached, note: "Service completed before it was registered in the system" });
     } });
     if (r.existing) return { error: `${client.name} already has an application in progress (${r.existing.reference}).` };
     applicationId = r.created?.id;

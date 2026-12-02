@@ -18,6 +18,7 @@ import { money } from "@/lib/format";
 import { createRefundRequest } from "@/lib/refund-create";
 import { isErr, storeUpload } from "@/lib/upload";
 import { nextRef } from "@/lib/refs";
+import { flagCommissionForReview } from "@/lib/commissions";
 import { applyDeductions, mainCurrency, refundableTotal, toMoney, validateSchedule } from "@/lib/refund-calc";
 
 export type DecState = { ok?: string; error?: string } | undefined;
@@ -260,6 +261,8 @@ export async function recordRefundPayout(_: DecState, fd: FormData): Promise<Dec
       ...(done ? { state: "COMPLETED", status: "PAID" as const, paidAmount: row.finalAmount, paidReference: parts.map((p) => p.reference).join(", "), paidAt: new Date(`${paidAt}T12:00:00+02:00`), receiptNumber: receipt } : {}),
     }).where(eq(s.refundRequests.id, r.id));
     await postRefundPayout(tx, r.id, part); // into the books: refunds up, the paying account down
+    // A refund may mean the initial payment that earned a commission no longer stands: Finance reviews it (never automatic).
+    if (part === 0 && r.kind === "REFUND") await flagCommissionForReview(tx, { applicationId: r.applicationId, why: `refund ${r.reference} paid to the client` });
     await logActivity(tx, { actorId: user.id, action: done ? "refund.paid" : "refund.part_paid", entityType: "refund", entityId: r.id, applicationId: r.applicationId,
       summary: `${user.name} recorded refund payment ${part + 1} of ${parts.length} for ${r.reference}: ${money(parts[part].amount, c)} on ${paidAt} (${reference})${c !== "RWF" ? `, ${amountText(rwf, "RWF")} at ${rateText(c, fx.rate)}` : ""}${done ? `; refund completed, confirmation ${receipt}` : ""}` });
     await notify(tx, tellClient(r, done ? "Refund completed" : "Refund payment made", done ? `${r.reference}: ${money(row.finalAmount, c)} refunded. Your refund confirmation ${receipt} is ready to download.` : `${r.reference}: ${money(parts[part].amount, c)} paid on ${paidAt} (reference ${reference}).`));

@@ -3,7 +3,7 @@
 // Consultants can only read their own commissions: none of these accept a consultant. Every change is audited.
 import { revalidatePath } from "next/cache";
 import { postCommissionPayment } from "@/lib/accounting/post";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { logActivity, notify } from "@/lib/activity";
@@ -11,7 +11,7 @@ import { nextRef } from "@/lib/refs";
 
 import { normaliseRef } from "@/lib/finance";
 import { allocate, cents, fromC, summarize, rwf } from "@/lib/commission-calc";
-import { getCommissionRate } from "@/lib/commissions";
+import { getCommissionRate, syncAccrual } from "@/lib/commissions";
 
 export type CState = { ok?: string; error?: string } | undefined;
 const str = (fd: FormData, k: string, max = 500) => String(fd.get(k) ?? "").trim().slice(0, max);
@@ -31,6 +31,7 @@ async function advance(fd: FormData, from: string, to: "EARNED" | "APPROVED", ve
     const names = new Map((rows.length ? await tx.select({ id: s.users.id, name: s.users.name }).from(s.users).where(inArray(s.users.id, rows.map((r) => r.consultantId))) : []).map((u) => [u.id, u.name]));
     for (const c of rows) {
       await tx.update(s.commissions).set(to === "EARNED" ? { status: to, verifiedById: user.id, verifiedAt: now } : { status: to, approvedById: user.id, approvedAt: now }).where(eq(s.commissions.id, c.id));
+      await syncAccrual(tx, c.id, user.id);
       await logActivity(tx, { actorId: user.id, action: `commission.${to === "EARNED" ? "verified" : "approved"}`, entityType: "commission", entityId: c.id, applicationId: c.applicationId, summary: `${user.name} ${verb} commission ${c.reference} (${rwf(c.amount)}) for ${names.get(c.consultantId)}`, changes: { status: [from, to] } });
     }
     const byConsultant = new Map<string, typeof rows>();
@@ -58,14 +59,15 @@ export async function correctCommission(_: CState, fd: FormData): Promise<CState
   const consultantId = str(fd, "consultantId", 64) || null;
   const res = await db.transaction(async (tx): Promise<CState> => {
     const [c] = await tx.select().from(s.commissions).where(eq(s.commissions.id, str(fd, "id", 64))).for("update");
-    if (!c || c.kind !== "SERVICE") return { error: "Commission not found." };
-    if (c.status === "CANCELLED" || c.status === "PAID" || cents(c.paidAmount) > 0) return { error: "Only unpaid commissions can be corrected. Add an adjustment instead." };
+    if (!c || (c.kind !== "SERVICE" && c.kind !== "INSTALMENT")) return { error: "Commission not found." };
+    if (c.status === "CANCELLED" || c.status === "REVERSED" || c.status === "PAID" || cents(c.paidAmount) > 0) return { error: "Only unpaid commissions can be corrected. Add an adjustment instead." };
     const k = consultantId && consultantId !== c.consultantId ? (await tx.select({ id: s.users.id, name: s.users.name }).from(s.users).where(and(eq(s.users.id, consultantId), eq(s.users.role, "CONSULTANT"))))[0] : null;
     if (consultantId && consultantId !== c.consultantId && !k) return { error: "Choose a consultant." };
     if (newC === null && !k) return { error: "Change the amount or the consultant." };
     const amount = newC !== null ? fromC(newC) : c.amount;
     await tx.update(s.commissions).set({ amount, consultantId: k?.id ?? c.consultantId, adjusted: true, reason }).where(eq(s.commissions.id, c.id));
     if (k && c.applicationId) await tx.update(s.applications).set({ servedById: k.id }).where(eq(s.applications.id, c.applicationId));
+    await syncAccrual(tx, c.id, user.id);
     await logActivity(tx, { actorId: user.id, action: "commission.corrected", entityType: "commission", entityId: c.id, applicationId: c.applicationId, summary: `${user.name} corrected commission ${c.reference}: ${newC !== null ? `amount ${rwf(c.amount)} → ${rwf(amount)}` : ""}${newC !== null && k ? "; " : ""}${k ? `consultant changed to ${k.name}` : ""}. Reason: ${reason}`, changes: { amount: [c.amount, amount], consultantId: [c.consultantId, k?.id ?? c.consultantId] } });
     for (const who of new Set([c.consultantId, k?.id].filter(Boolean) as string[])) await notify(tx, { userId: who, title: "Commission corrected", body: `${c.reference}: ${reason}`, link: "/staff/commissions", section: "commissions" });
     return { ok: `Commission ${c.reference} corrected.` };
@@ -81,9 +83,10 @@ export async function cancelCommission(_: CState, fd: FormData): Promise<CState>
   if (reason.length < 5) return { error: "Give the reason for cancelling." };
   const res = await db.transaction(async (tx): Promise<CState> => {
     const [c] = await tx.select().from(s.commissions).where(eq(s.commissions.id, str(fd, "id", 64))).for("update");
-    if (!c || c.status === "CANCELLED") return { error: "Commission not found or already cancelled." };
+    if (!c || c.status === "CANCELLED" || c.status === "REVERSED") return { error: "Commission not found or already cancelled." };
     if (cents(c.paidAmount) !== 0) return { error: "Part of this commission is paid. Add a deduction adjustment instead." };
     await tx.update(s.commissions).set({ status: "CANCELLED", cancelledAt: new Date(), cancelledById: user.id, cancelReason: reason }).where(eq(s.commissions.id, c.id));
+    await syncAccrual(tx, c.id, user.id);
     await logActivity(tx, { actorId: user.id, action: "commission.cancelled", entityType: "commission", entityId: c.id, applicationId: c.applicationId, summary: `${user.name} cancelled commission ${c.reference} (${rwf(c.amount)}): ${reason}`, changes: { status: [c.status, "CANCELLED"] } });
     await notify(tx, { userId: c.consultantId, title: "Commission cancelled", body: `${c.reference}: ${reason}`, link: "/staff/commissions", section: "commissions" });
     return { ok: `Commission ${c.reference} cancelled.` };
@@ -115,7 +118,8 @@ export async function addAdjustment(_: CState, fd: FormData): Promise<CState> {
       if (acc.outstanding + amount < 0) return { error: `The deduction is more than ${k.name}'s outstanding balance (${rwf(fromC(acc.outstanding))}).` };
     }
     const reference = await nextRef(tx, "CM");
-    const [row] = await tx.insert(s.commissions).values({ reference, kind: "ADJUSTMENT", consultantId: k.id, clientId: rel?.clientId ?? null, applicationId: rel?.applicationId ?? null, service: rel?.service ?? null, earnedOn: new Date(), amount: fromC(amount), currency: "RWF", status: "ADJUSTED", reason, relatedId: rel?.id ?? null, createdById: user.id, approvedById: user.id, approvedAt: new Date() }).returning({ id: s.commissions.id });
+    const [row] = await tx.insert(s.commissions).values({ reference, kind: "ADJUSTMENT", status: "ADJUSTED", consultantId: k.id, clientId: rel?.clientId ?? null, applicationId: rel?.applicationId ?? null, service: rel?.service ?? null, earnedOn: new Date(), amount: fromC(amount), currency: "RWF", reason, relatedId: rel?.id ?? null, createdById: user.id, approvedById: user.id, approvedAt: new Date() }).returning({ id: s.commissions.id });
+    await syncAccrual(tx, row.id, user.id);
     await logActivity(tx, { actorId: user.id, action: "commission.adjusted", entityType: "commission", entityId: row.id, applicationId: rel?.applicationId ?? null, summary: `${user.name} ${amount > 0 ? "added" : "deducted"} ${rwf(fromC(Math.abs(amount)))} ${amount > 0 ? "to" : "from"} ${k.name}'s commissions (${reference}): ${reason}`, changes: { amount: [null, fromC(amount)] } });
     await notify(tx, { userId: k.id, title: "Commission adjustment", body: `${reference}: ${amount > 0 ? "+" : "−"}${rwf(fromC(Math.abs(amount)))}. ${reason}`, link: "/staff/commissions", section: "commissions" });
     return { ok: `Adjustment ${reference} recorded for ${k.name}.` };
@@ -148,7 +152,7 @@ export async function recordCommissionPayment(_: CState, fd: FormData): Promise<
       const [dupe] = await tx.select({ id: s.commissionPayments.id }).from(s.commissionPayments).where(eq(s.commissionPayments.paymentReference, paymentReference)).limit(1);
       if (dupe) return { error: `Payment reference ${paymentReference} is already recorded.` };
     }
-    const all = await tx.select().from(s.commissions).where(and(eq(s.commissions.consultantId, k.id), ne(s.commissions.status, "CANCELLED"))).for("update");
+    const all = await tx.select().from(s.commissions).where(and(eq(s.commissions.consultantId, k.id), notInArray(s.commissions.status, ["CANCELLED", "REVERSED"]))).for("update");
     const pool = chosen.length ? all.filter((r) => chosen.includes(r.id)) : all;
     if (chosen.length && pool.length !== chosen.length) return { error: "Some selected records aren't this consultant's. Refresh the page." };
     const a = allocate(pool, c);
@@ -183,13 +187,14 @@ export async function setCommissionRate(_: CState, fd: FormData): Promise<CState
   const c = amountOf(str(fd, "amount", 30));
   if (c === null || c <= 0 || c > 100_000_000_00) return { error: "Enter the commission amount in RWF." };
   const old = await getCommissionRate();
-  const value = { amount: c / 100, currency: "RWF" };
+  const everyInstalment = fd.get("everyInstalment") === "on";
+  const value = { amount: c / 100, currency: "RWF", everyInstalment };
   await db.transaction(async (tx) => {
     await tx.insert(s.settings).values({ key: "commission_rate", value, updatedById: user.id }).onConflictDoUpdate({ target: s.settings.key, set: { value, updatedById: user.id, updatedAt: new Date() } });
-    await logActivity(tx, { actorId: user.id, action: "commission.rate", entityType: "setting", entityId: "commission_rate", summary: `${user.name} changed the standard commission from ${rwf(String(old.amount))} to ${rwf(String(c / 100))} per completed client service`, changes: { amount: [old.amount, c / 100] } });
+    await logActivity(tx, { actorId: user.id, action: "commission.rate", entityType: "setting", entityId: "commission_rate", summary: `${user.name} changed the standard commission from ${rwf(String(old.amount))} to ${rwf(String(c / 100))} per client's approved initial payment${everyInstalment ? " (and every later instalment)" : ""}`, changes: { amount: [old.amount, c / 100], everyInstalment: [!!old.everyInstalment, everyInstalment] } });
   });
   refresh();
-  return { ok: `Standard commission set to ${rwf(String(c / 100))}. It applies to services completed from now on.` };
+  return { ok: `Standard commission set to ${rwf(String(c / 100))}. It applies to initial payments approved from now on${everyInstalment ? ", and to later instalments" : ""}.` };
 }
 
 /** Admin: record or correct the consultant who served the client on an application (moves an unpaid commission). */
@@ -203,7 +208,7 @@ export async function setServedBy(_: CState, fd: FormData): Promise<CState> {
     const [k] = await tx.select({ id: s.users.id, name: s.users.name }).from(s.users).where(and(eq(s.users.id, str(fd, "servedById", 64)), eq(s.users.role, "CONSULTANT")));
     if (!k) return { error: "Choose the consultant who served the client." };
     if (k.id === app.servedById) return { error: `${k.name} is already recorded.` };
-    const [cm] = await tx.select().from(s.commissions).where(and(eq(s.commissions.applicationId, app.id), eq(s.commissions.kind, "SERVICE"), ne(s.commissions.status, "CANCELLED"))).for("update");
+    const [cm] = await tx.select().from(s.commissions).where(and(eq(s.commissions.applicationId, app.id), eq(s.commissions.kind, "SERVICE"), notInArray(s.commissions.status, ["CANCELLED", "REVERSED"]))).for("update");
     if (cm && cents(cm.paidAmount) > 0) return { error: `Commission ${cm.reference} is already partly paid to the previous consultant. Use adjustments in Commissions instead.` };
     const [prev] = app.servedById ? await tx.select({ name: s.users.name }).from(s.users).where(eq(s.users.id, app.servedById)) : [null];
     await tx.update(s.applications).set({ servedById: k.id }).where(eq(s.applications.id, app.id));
@@ -213,5 +218,36 @@ export async function setServedBy(_: CState, fd: FormData): Promise<CState> {
     return { ok: `${k.name} is now recorded as the consultant who served this client.${cm ? ` Commission ${cm.reference} moved to them.` : ""}` };
   });
   revalidatePath(`/staff/applications/${str(fd, "applicationId", 64)}`); refresh();
+  return res;
+}
+
+/**
+ * Reverses a commission whose initial payment no longer stands (payment reversed, refunded, recorded in error).
+ * What's unpaid stops being owed; any part already paid becomes a deduction from the consultant's next
+ * commissions. Finance or administrators only, never the consultant concerned; the books follow.
+ */
+export async function reverseCommission(_: CState, fd: FormData): Promise<CState> {
+  const user = await requireUser(["FINANCE", "ADMIN"]);
+  const reason = str(fd, "reason", 500);
+  if (reason.length < 5) return { error: "Give the reason for the reversal (e.g. initial payment refunded)." };
+  const res = await db.transaction(async (tx): Promise<CState> => {
+    const [c] = await tx.select().from(s.commissions).where(eq(s.commissions.id, str(fd, "id", 64))).for("update");
+    if (!c || c.kind === "ADJUSTMENT") return { error: "Commission not found." };
+    if (c.consultantId === user.id) return { error: "You can't reverse your own commission." };
+    if (c.status === "CANCELLED" || c.status === "REVERSED") return { error: "This commission is already cancelled or reversed." };
+    await tx.update(s.commissions).set({ status: "REVERSED", cancelledAt: new Date(), cancelledById: user.id, cancelReason: reason }).where(eq(s.commissions.id, c.id));
+    await syncAccrual(tx, c.id, user.id);
+    let recovery = "";
+    if (cents(c.paidAmount) > 0) {
+      const reference = await nextRef(tx, "CM");
+      const [row] = await tx.insert(s.commissions).values({ reference, kind: "ADJUSTMENT", consultantId: c.consultantId, clientId: c.clientId, applicationId: c.applicationId, service: c.service, earnedOn: new Date(), amount: fromC(-cents(c.paidAmount)), currency: "RWF", status: "ADJUSTED", reason: `Recovery of ${c.reference} (reversed): ${reason}`, relatedId: c.id, createdById: user.id, approvedById: user.id, approvedAt: new Date() }).returning({ id: s.commissions.id });
+      await syncAccrual(tx, row.id, user.id);
+      recovery = ` ${rwf(c.paidAmount)} already paid is deducted from the next commissions (${reference}).`;
+    }
+    await logActivity(tx, { actorId: user.id, action: "commission.reversed", entityType: "commission", entityId: c.id, applicationId: c.applicationId, summary: `${user.name} reversed commission ${c.reference} (${rwf(c.amount)}): ${reason}.${recovery}`, changes: { status: [c.status, "REVERSED"] } });
+    await notify(tx, { userId: c.consultantId, title: "Commission reversed", body: `${c.reference}: ${reason}.${recovery}`, link: "/staff/commissions", section: "commissions" });
+    return { ok: `Commission ${c.reference} reversed.${recovery}` };
+  });
+  refresh();
   return res;
 }

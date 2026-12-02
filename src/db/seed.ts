@@ -194,7 +194,8 @@ async function main() {
 
   // ---------- website content ----------
   await db.insert(s.promotions).values([
-    { title: "September intake: application support", body: "Book a free study consultation before the end of the month and get help choosing your program.", ctaLabel: "Explore programs", ctaUrl: "/study", startsAt: days(-3), expiresAt: days(30), status: "PUBLISHED" },
+    { title: "September intake: application support", body: "Book a free study consultation before the end of the month and get help choosing your program.", ctaLabel: "Explore Offer", ctaUrl: "/study", startsAt: days(-3), expiresAt: days(30), status: "PUBLISHED", sortOrder: 1 },
+    { title: "Visa files reviewed in 48 hours", body: "Start your visa application online and a consultant checks your documents within two working days.", ctaLabel: "Apply Now", ctaUrl: "/visa", startsAt: days(-1), expiresAt: days(20), status: "PUBLISHED", sortOrder: 2 },
     { title: "Expired promotion (test)", body: "This promotion has expired and must not appear on the website.", ctaLabel: "View", ctaUrl: "/work", startsAt: days(-40), expiresAt: days(-5), status: "PUBLISHED" },
   ]);
   await db.insert(s.newsPosts).values([

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, asc, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { date, SERVICE_LABEL } from "@/lib/format";
+import { date, money, SERVICE_LABEL } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL } from "@/lib/finance";
 import { fromC, STATUS_LABEL, summarize, rwf } from "@/lib/commission-calc";
 import { getCommissionRate } from "@/lib/commissions";
@@ -10,11 +10,11 @@ import { ActionForm } from "@/components/action-form";
 import { Kpi, KpiRow } from "@/components/shell/app-shell";
 import { Empty } from "@/components/cards";
 import { SectionNotices } from "@/components/section-notices";
-import { addAdjustment, approveCommissions, cancelCommission, correctCommission, recordCommissionPayment, setCommissionRate, verifyCommissions } from "./actions";
+import { addAdjustment, approveCommissions, cancelCommission, correctCommission, recordCommissionPayment, reverseCommission, setCommissionRate, verifyCommissions } from "./actions";
 
 export const metadata = { title: "Commissions" };
 const rc = (c: number) => rwf(fromC(c)); // cents
-const BADGE: Record<string, string> = { PENDING: "bg-amber-50 text-amber-800", EARNED: "bg-blue-50 text-brand", APPROVED: "bg-blue-50 text-brand", PARTIALLY_PAID: "bg-gold/25 text-ink", PAID: "bg-emerald-50 text-emerald-700", ADJUSTED: "bg-purple-50 text-purple-800", CANCELLED: "bg-slate-100 text-slate-600" };
+const BADGE: Record<string, string> = { PENDING: "bg-amber-50 text-amber-800", EARNED: "bg-blue-50 text-brand", APPROVED: "bg-blue-50 text-brand", PARTIALLY_PAID: "bg-gold/25 text-ink", PAID: "bg-emerald-50 text-emerald-700", ADJUSTED: "bg-purple-50 text-purple-800", CANCELLED: "bg-slate-100 text-slate-600", REVERSED: "bg-red-50 text-red-700" };
 const Badge = ({ st, adjusted }: { st: string; adjusted?: boolean }) => <span className="inline-flex flex-wrap gap-1"><span className={`badge ${BADGE[st]}`} data-testid="commission-status">{STATUS_LABEL[st]}</span>{adjusted && st !== "ADJUSTED" && <span className={`badge ${BADGE.ADJUSTED}`}>Adjusted</span>}</span>;
 
 type Row = Awaited<ReturnType<typeof loadRecords>>[number];
@@ -28,10 +28,10 @@ function Records({ rows, manage, select }: { rows: Row[]; manage: boolean; selec
   if (!rows.length) return <Empty title="No commission records" />;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] text-sm">
+      <table className="w-full min-w-[960px] text-sm">
         <thead className="text-left text-xs uppercase tracking-wide muted"><tr>
           {select && <th className="py-2 pr-2"><span className="sr-only">Select</span></th>}
-          <th className="py-2 pr-3">Record</th>{manage && <th className="py-2 pr-3">Consultant</th>}<th className="py-2 pr-3">Client</th><th className="py-2 pr-3">Reference</th><th className="py-2 pr-3">Service</th><th className="py-2 pr-3 text-right">Amount</th><th className="py-2 pr-3">Earned</th><th className="py-2 pr-3">Status</th><th className="py-2">Paid</th>
+          <th className="py-2 pr-3">Record</th>{manage && <th className="py-2 pr-3">Consultant</th>}<th className="py-2 pr-3">Client</th><th className="py-2 pr-3">Reference</th><th className="py-2 pr-3">Service</th><th className="py-2 pr-3 text-right">Initial payment</th><th className="py-2 pr-3">Payment approved</th><th className="py-2 pr-3 text-right">Commission</th><th className="py-2 pr-3">Generated</th><th className="py-2 pr-3">Status</th><th className="py-2">Paid</th>
         </tr></thead>
         <tbody className="divide-y divide-line">{rows.map((r) => {
           const rem = Number(r.amount) - Number(r.paidAmount);
@@ -43,10 +43,12 @@ function Records({ rows, manage, select }: { rows: Row[]; manage: boolean; selec
               <td className="py-2 pr-3">{r.client?.name ?? "-"}</td>
               <td className="py-2 pr-3">{r.application ? (manage ? <Link className="text-brand underline" href={`/staff/applications/${r.application.id}`}>{r.application.reference}</Link> : r.application.reference) : "-"}</td>
               <td className="py-2 pr-3">{r.service ? SERVICE_LABEL[r.service] : "-"}</td>
+              <td className="py-2 pr-3 text-right" data-testid="commission-trigger">{r.triggerAmount ? money(r.triggerAmount, r.triggerCurrency ?? "RWF") : "-"}{r.kind === "INSTALMENT" && <span className="block text-xs muted">Later instalment</span>}</td>
+              <td className="py-2 pr-3" data-testid="commission-approved-on">{r.paymentApprovedAt ? date(r.paymentApprovedAt) : r.kind === "ADJUSTMENT" ? "-" : <span className="text-xs muted">Before this rule (service completed)</span>}</td>
               <td className="py-2 pr-3 text-right font-semibold" data-testid="commission-amount">{rwf(r.amount)}</td>
-              <td className="py-2 pr-3">{date(r.earnedOn)}</td>
-              <td className="py-2 pr-3"><Badge st={r.status} adjusted={r.adjusted} />{r.status === "CANCELLED" && r.cancelReason && <span className="block text-xs muted">{r.cancelReason}</span>}</td>
-              <td className="py-2">{Number(r.paidAmount) !== 0 ? <>{rwf(r.paidAmount)}{lastPaid(r) ? ` on ${date(lastPaid(r))}` : ""}{rem > 0 && r.status !== "CANCELLED" ? <span className="block text-xs muted">{rwf(rem)} left</span> : null}</> : "-"}</td>
+              <td className="py-2 pr-3">{date(r.createdAt)}</td>
+              <td className="py-2 pr-3"><Badge st={r.status} adjusted={r.adjusted} />{(r.status === "CANCELLED" || r.status === "REVERSED") && r.cancelReason && <span className="block text-xs muted">{r.cancelReason}</span>}</td>
+              <td className="py-2">{Number(r.paidAmount) !== 0 ? <>{rwf(r.paidAmount)}{lastPaid(r) ? ` on ${date(lastPaid(r))}` : ""}{rem > 0 && r.status !== "CANCELLED" && r.status !== "REVERSED" ? <span className="block text-xs muted">{rwf(rem)} left</span> : null}</> : "-"}</td>
             </tr>
           );
         })}</tbody>
@@ -62,7 +64,7 @@ function Summary({ a, testid }: { a: ReturnType<typeof summarize>; testid: strin
         <Kpi label="Total earned" value={<span data-testid="sum-earned">{rc(a.earned + a.adjustments)}</span>} icon="money" />
         <Kpi label="Total paid" value={<span data-testid="sum-paid">{rc(a.paid)}</span>} icon="checkcircle" tone={2} />
         <Kpi label="Outstanding balance" value={<span data-testid="sum-outstanding">{rc(a.outstanding)}</span>} icon="wallet" tone={1} />
-        <Kpi label="Pending verification" value={<span data-testid="sum-pending">{rc(a.pending)}</span>} icon="clock" tone={3} />
+        <Kpi label="Pending approval" value={<span data-testid="sum-pending">{rc(a.pending)}</span>} icon="clock" tone={3} />
       </KpiRow>
       <p className="mt-2 text-sm muted">Earned includes adjustments ({rc(a.adjustments)}). Approved and ready to pay: <strong data-testid="sum-payable">{rc(a.payable)}</strong>.</p>
     </div>
@@ -84,10 +86,10 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
     return (
       <div className="grid gap-5">
         <div><h1 className="text-[clamp(26px,3vw,36px)]">My Commissions</h1>
-          <p className="mt-1 max-w-3xl text-sm muted">You earn {rwf(String(rate.amount))} for each client whose service you complete. A commission is pending until Finance verifies it, then approved and paid. Employee Number: <span className="font-mono font-semibold text-ink">{me.employeeNumber}</span></p></div>
+          <p className="mt-1 max-w-3xl text-sm muted">You earn {rwf(String(rate.amount))} for each client you serve, as soon as Finance approves the payment that settles the client&apos;s initial instalment{rate.everyInstalment ? " (and for each later instalment approved)" : ""}. Finance then approves it for payment and pays it. Only Finance or an administrator can change, approve or reverse a commission. Employee Number: <span className="font-mono font-semibold text-ink">{me.employeeNumber}</span></p></div>
         <SectionNotices user={me} sections={["commissions"]} path="/staff/commissions" limit={5} />
         <Summary a={a} testid="my-summary" />
-        <section className="card p-5" aria-labelledby="mc-h"><h2 id="mc-h" className="mb-3 text-xl">Commission records</h2><Records rows={rows.filter((r) => r.kind === "SERVICE")} manage={false} /></section>
+        <section className="card p-5" aria-labelledby="mc-h"><h2 id="mc-h" className="mb-3 text-xl">Commission records</h2><Records rows={rows.filter((r) => r.kind !== "ADJUSTMENT")} manage={false} /></section>
         <section className="card p-5" aria-labelledby="ma-h"><h2 id="ma-h" className="mb-3 text-xl">Adjustments</h2>
           {rows.some((r) => r.kind === "ADJUSTMENT") ? <Records rows={rows.filter((r) => r.kind === "ADJUSTMENT")} manage={false} /> : <p className="text-sm muted">No adjustments.</p>}</section>
         <section id="payments" className="card p-5" aria-labelledby="mp-h"><h2 id="mp-h" className="mb-3 text-xl">Commission payment history</h2>
@@ -122,7 +124,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
     <div className="grid gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h1 className="text-[clamp(26px,3vw,36px)]">Commission Management</h1>
-          <p className="mt-1 max-w-3xl text-sm muted">Each completed client service creates one commission for the consultant who served the client, pending until you verify it. Approve verified commissions, then record payments: the consultant is notified at once and their balance updates.</p></div>
+          <p className="mt-1 max-w-3xl text-sm muted">A commission is generated once per application, for the consultant who served the client, when Finance approves the payment that settles the client&apos;s initial instalment (not when an invoice is issued or a payment is only submitted). It is earned at once and booked as owed; approve it for payment, then record payments. A refunded or reversed initial payment is handled by reversing the commission below.</p></div>
         <Link href="/staff/commissions/report" className="btn-ghost btn-sm">Commission reports</Link>
       </div>
       <SectionNotices user={me} sections={["commissions"]} path="/staff/commissions" limit={5} />
@@ -130,15 +132,16 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
 
       <section className="card p-5" aria-labelledby="rate-h">
         <h2 id="rate-h" className="text-xl">Commission configuration</h2>
-        <p className="mt-1 text-sm">Standard commission per completed client service: <strong data-testid="commission-rate">{rwf(String(rate.amount))}</strong>. A change applies to services completed afterwards; existing records keep their amount.</p>
+        <p className="mt-1 text-sm">Standard commission per client, generated when the initial payment is approved: <strong data-testid="commission-rate">{rwf(String(rate.amount))}</strong>. Later instalments: <strong data-testid="commission-every">{rate.everyInstalment ? "also earn a commission" : "no commission"}</strong>. A change applies to payments approved afterwards; existing records keep their amount.</p>
         <ActionForm action={setCommissionRate} submit="Save commission amount" className="mt-3 flex flex-wrap items-end gap-2" buttonClass="btn-primary btn-sm">
           <div><label className="label" htmlFor="rate">Amount (RWF)</label><input id="rate" name="amount" inputMode="numeric" className="input w-40" defaultValue={rate.amount} required /></div>
+          <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="everyInstalment" defaultChecked={!!rate.everyInstalment} className="size-4 accent-brand" /> Also pay a commission on each later instalment</label>
         </ActionForm>
       </section>
 
       <section className="card p-5" aria-labelledby="pv-h">
-        <h2 id="pv-h" className="text-xl">Pending verification ({pending.length})</h2>
-        <p className="mt-1 text-sm muted">Check the service was really completed, then verify: the commission is earned.</p>
+        <h2 id="pv-h" className="text-xl">Pending approval ({pending.length})</h2>
+        <p className="mt-1 text-sm muted">Records created before the initial-payment rule (on service completion). Check them, then verify: the commission is earned.</p>
         {pending.length ? <ActionForm action={verifyCommissions} submit="Verify selected" className="mt-3 grid gap-3" buttonClass="btn-primary btn-sm justify-self-start"><Records rows={pending} manage select /></ActionForm> : <p className="mt-2 text-sm muted">Nothing to verify.</p>}
       </section>
 
@@ -193,24 +196,38 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
           <button className="btn-ghost btn-sm">Filter</button>
         </form>
         <div className="mt-3"><Records rows={rows} manage /></div>
-        {rows.some((r) => r.kind === "SERVICE" && Number(r.paidAmount) === 0 && !["CANCELLED", "PAID"].includes(r.status)) && (
+        {rows.some((r) => r.kind !== "ADJUSTMENT" && Number(r.paidAmount) === 0 && !["CANCELLED", "REVERSED", "PAID"].includes(r.status)) && (
           <details className="mt-3 rounded-xl bg-mist p-3">
             <summary className="cursor-pointer text-sm font-semibold text-brand">Correct or cancel an unpaid record</summary>
             <div className="mt-3 grid gap-4 lg:grid-cols-2">
               <ActionForm action={correctCommission} submit="Save correction" className="grid gap-2">
-                <div><label className="label" htmlFor="cc-id">Record</label><select id="cc-id" name="id" className="input" required>{rows.filter((r) => r.kind === "SERVICE" && Number(r.paidAmount) === 0 && !["CANCELLED", "PAID"].includes(r.status)).map((r) => <option key={r.id} value={r.id}>{r.reference} · {r.consultant.name} · {r.application?.reference}</option>)}</select></div>
+                <div><label className="label" htmlFor="cc-id">Record</label><select id="cc-id" name="id" className="input" required>{rows.filter((r) => r.kind !== "ADJUSTMENT" && Number(r.paidAmount) === 0 && !["CANCELLED", "REVERSED", "PAID"].includes(r.status)).map((r) => <option key={r.id} value={r.id}>{r.reference} · {r.consultant.name} · {r.application?.reference}</option>)}</select></div>
                 <div><label className="label" htmlFor="cc-a">Corrected amount (RWF, optional)</label><input id="cc-a" name="amount" inputMode="decimal" className="input" /></div>
                 <div><label className="label" htmlFor="cc-k">Credit to consultant (optional)</label><select id="cc-k" name="consultantId" className="input" defaultValue=""><option value="">Keep the same consultant</option>{consultants.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select></div>
                 <div><label className="label" htmlFor="cc-r">Reason</label><input id="cc-r" name="reason" className="input" required maxLength={500} /></div>
               </ActionForm>
               <ActionForm action={cancelCommission} submit="Cancel commission" className="grid gap-2" buttonClass="btn-sm btn border border-red-300 bg-white text-red-700 hover:bg-red-50 justify-self-start">
-                <div><label className="label" htmlFor="cx-id">Record</label><select id="cx-id" name="id" className="input" required>{rows.filter((r) => Number(r.paidAmount) === 0 && r.status !== "CANCELLED").map((r) => <option key={r.id} value={r.id}>{r.reference} · {r.consultant.name}{r.application ? ` · ${r.application.reference}` : ""}</option>)}</select></div>
+                <div><label className="label" htmlFor="cx-id">Record</label><select id="cx-id" name="id" className="input" required>{rows.filter((r) => Number(r.paidAmount) === 0 && r.status !== "CANCELLED" && r.status !== "REVERSED").map((r) => <option key={r.id} value={r.id}>{r.reference} · {r.consultant.name}{r.application ? ` · ${r.application.reference}` : ""}</option>)}</select></div>
                 <div><label className="label" htmlFor="cx-r">Reason</label><input id="cx-r" name="reason" className="input" required maxLength={500} /></div>
               </ActionForm>
             </div>
           </details>
         )}
       </section>
+
+      {(() => {
+        const can = rows.filter((r) => r.kind !== "ADJUSTMENT" && r.status !== "CANCELLED" && r.status !== "REVERSED" && r.status !== "PENDING" && r.consultantId !== me.id);
+        return can.length ? (
+          <section className="card p-5" aria-labelledby="rv-h">
+            <h2 id="rv-h" className="text-xl">Reverse a commission</h2>
+            <p className="mt-1 text-sm muted">When the initial payment that earned a commission is refunded or reversed. The unpaid part stops being owed; any part already paid becomes a deduction from the consultant&apos;s next commissions. Recorded in the audit trail and the books.</p>
+            <ActionForm action={reverseCommission} submit="Reverse commission" className="mt-3 grid gap-2 sm:grid-cols-2" buttonClass="btn-sm btn border border-red-300 bg-white text-red-700 hover:bg-red-50 justify-self-start">
+              <div><label className="label" htmlFor="rv-id">Commission</label><select id="rv-id" name="id" className="input" required>{can.map((r) => <option key={r.id} value={r.id}>{r.reference} · {r.consultant.name}{r.application ? ` · ${r.application.reference}` : ""} · {rwf(r.amount)}{Number(r.paidAmount) ? ` (paid ${rwf(r.paidAmount)})` : ""}</option>)}</select></div>
+              <div><label className="label" htmlFor="rv-r">Reason</label><input id="rv-r" name="reason" className="input" required maxLength={500} placeholder="e.g. initial payment refunded (RF-…)" /></div>
+            </ActionForm>
+          </section>
+        ) : null;
+      })()}
 
       <section id="payments" className="card p-5" aria-labelledby="cp-h">
         <h2 id="cp-h" className="text-xl">Commission payments</h2>

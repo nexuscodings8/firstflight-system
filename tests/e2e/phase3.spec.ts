@@ -119,7 +119,10 @@ test.describe.serial("phase 3: content management", () => {
 
     const v = await visitor(browser);
     await v.page.goto("/");
-    await expect(v.page.getByRole("heading", { name: promo })).toBeVisible();
+    // Shown in the promotions banner under the navigation.
+    const banner = v.page.getByRole("region", { name: "Promotions" });
+    await banner.getByRole("button", { name: new RegExp(`Show promotion \\d+ of \\d+: ${promo}`) }).click().catch(() => {}); // (no indicators when it's the only ad)
+    await expect(banner.getByRole("heading", { name: promo })).toBeVisible();
     await expect(v.page.getByText(`Jean P. ${stamp}`)).toBeVisible();
     await v.close();
   });

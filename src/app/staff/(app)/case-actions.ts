@@ -4,7 +4,6 @@
 import { stageBlock } from "@/lib/schedule";
 import { closedWhy } from "@/lib/app-status";
 import { resolveNotices } from "@/lib/notices";
-import { onApplicationReopened, recordServiceCommission } from "@/lib/commissions";
 import { factsFor } from "@/lib/progress";
 import { activateDue } from "@/lib/fee-plan";
 import { planConfirmed, type FeePlan } from "@/lib/fees";
@@ -112,8 +111,7 @@ export async function updateProgress(_: CaseState, fd: FormData): Promise<CaseSt
       summary: `${user.name} ${what}: ${app.reference}`, changes: { stage: [app.stage, finalStage], status: [app.status, status], ...(completing ? { completedAt: [null, new Date().toISOString()] } : reopening ? { completedAt: [app.completedAt?.toISOString() ?? null, null] } : {}) } });
     await notify(tx, { userId: app.clientId, title: "Application updated", body: `${app.reference} ${what}.`, link: clientLink(app.id) });
     // Completing the service earns the consultant who served the client one commission (pending verification).
-    if (completing) await recordServiceCommission(tx, { applicationId: app.id, actorId: user.id });
-    if (reopening) await onApplicationReopened(tx, { applicationId: app.id, actorId: user.id, reference: app.reference });
+    // Commissions are earned when the client's initial payment is approved, not on completion.
     // A stage condition may now be met (instalment payable at this stage); invoice it, and only it.
     await activateDue(tx, app.id, user.id);
     if (finalStage === "INITIAL_PAYMENT" && app.stage !== "INITIAL_PAYMENT" && !planConfirmed(app.feePlan as FeePlan | null))

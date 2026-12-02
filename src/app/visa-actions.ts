@@ -10,7 +10,6 @@ import { canViewApplication, canWorkOnCase } from "@/lib/permissions";
 import { logActivity, notify } from "@/lib/activity";
 import { emailUser } from "@/lib/email";
 import { isErr, storeUpload } from "@/lib/upload";
-import { recordServiceCommission } from "@/lib/commissions";
 import { activateDue } from "@/lib/fee-plan";
 import { issueVisaFormIfReady, setVisaStage, visaBlock } from "@/lib/visa";
 import { RESULT_TEXT, VISA_STAGE_LABEL, answersProblem, canSkip, visaIdx } from "@/lib/visa-flow";
@@ -189,7 +188,6 @@ export async function recordVisaDecision(_: VState, fd: FormData): Promise<VStat
     await activateDue(tx, a.id, c.user.id); // an instalment payable after the decision
     if (status !== "ACTIVE") {
       await tx.update(s.applications).set({ status, ...(status === "COMPLETED" ? { stage: "COMPLETED" as const, completedAt: new Date() } : {}) }).where(eq(s.applications.id, a.id));
-      if (status === "COMPLETED") await recordServiceCommission(tx, { applicationId: a.id, actorId: c.user.id });
     }
     await tx.insert(s.applicationUpdates).values({ applicationId: a.id, authorId: c.user.id, body: `Visa decision: ${outcome.label} (${day}).${note ? ` ${note}` : ""}`, visibility: "CLIENT" });
     await logActivity(tx, { actorId: c.user.id, action: "visa.decision", entityType: "application", entityId: a.id, applicationId: a.id, summary: `${c.user.name} recorded the visa decision for ${a.reference}: ${outcome.label} on ${day} (${RESULT_TEXT[outcome.result]})${file ? "; decision document uploaded" : ""}`, changes: { decision: [c.vc.decisionOutcome, outcome.label], status: [a.status, status] } });

@@ -2,10 +2,10 @@
 export const cents = (v: string | number | null | undefined) => Math.round(Number(v ?? 0) * 100);
 export const fromC = (c: number) => (c / 100).toFixed(2);
 
-export const COMMISSION_STATUS = ["PENDING", "EARNED", "APPROVED", "PARTIALLY_PAID", "PAID", "ADJUSTED", "CANCELLED"] as const;
+export const COMMISSION_STATUS = ["PENDING", "EARNED", "APPROVED", "PARTIALLY_PAID", "PAID", "ADJUSTED", "CANCELLED", "REVERSED"] as const;
 export type CommissionStatus = (typeof COMMISSION_STATUS)[number];
 export const STATUS_LABEL: Record<string, string> = {
-  PENDING: "Pending verification", EARNED: "Earned", APPROVED: "Approved for payment", PARTIALLY_PAID: "Partially paid", PAID: "Paid", ADJUSTED: "Adjusted", CANCELLED: "Cancelled",
+  PENDING: "Pending approval", EARNED: "Approved / Earned", APPROVED: "Approved for payment", PARTIALLY_PAID: "Partially paid", PAID: "Paid", ADJUSTED: "Adjusted", CANCELLED: "Cancelled", REVERSED: "Reversed",
 };
 /** Records Finance may pay now (an adjustment is payable as soon as it's authorised). */
 export const PAYABLE = ["APPROVED", "PARTIALLY_PAID", "ADJUSTED"];
@@ -19,6 +19,8 @@ export function summarize(records: Omit<Rec, "id" | "earnedOn">[], payments: { a
   for (const r of records) {
     const a = cents(r.amount);
     if (r.status === "CANCELLED") { cancelled += a; continue; }
+    // A reversed commission no longer counts, except any part already paid (recovered through a deduction).
+    if (r.status === "REVERSED") { cancelled += a - cents(r.paidAmount); earned += cents(r.paidAmount); continue; }
     if (r.kind === "ADJUSTMENT") adjustments += a;
     else if (r.status === "PENDING") pending += a;
     else if (COUNTS_AS_EARNED.includes(r.status)) earned += a;

@@ -9,6 +9,7 @@ import { nextRef } from "./refs";
 import { PAYMENT_METHOD_LABEL, fromCents, statusAfterPayments } from "./finance";
 import { money } from "./format";
 import { autoAdvance } from "./progress";
+import { commissionOnPayment } from "./commissions";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Method = "CASH" | "BANK_TRANSFER" | "MOBILE_MONEY" | "CARD" | "LOAN";
@@ -59,6 +60,8 @@ export async function approvePaymentTx(tx: Tx, p: {
     summary: `${p.actor.name} approved ${money(row.amount, inv.currency)}${fx.originalCurrency !== inv.currency ? ` (paid ${amountText(fx.originalCents, fx.originalCurrency)})` : ""}${fx.originalCurrency !== "RWF" ? ` = ${amountText(fx.rwfCents, "RWF")} at ${rateText(fx.originalCurrency, fx.rate.rate)}` : ""} (${PAYMENT_METHOD_LABEL[p.method]}${p.loanFunded ? `, loan: ${p.loanProvider}` : ""}, ${p.reference}) on ${inv.number}; receipt ${receiptNumber}`, changes: { invoiceStatus: [inv.status, status] } });
   await notify(tx, { userId: app.clientId, title: "Payment approved", body: `${money(row.amount, inv.currency)} for ${inv.number}. Receipt ${receiptNumber}.`, link: `/billing/receipts/${row.id}` });
   if (app.consultantId) await notify(tx, { userId: app.consultantId, title: "Client payment approved", body: `${app.reference}: ${inv.number} is now ${status === "PAID" ? "paid in full" : "partly paid"}.`, link: `/staff/applications/${app.id}` });
+  // Approving the payment that settles the first instalment earns the consultant's commission (once).
+  await commissionOnPayment(tx, { applicationId: app.id, invoiceId: inv.id, paymentId: row.id, actorId: p.actor.id });
   await autoAdvance(tx, app.id, p.actor.id);
   return { payment: row, invoice: inv, app };
 }

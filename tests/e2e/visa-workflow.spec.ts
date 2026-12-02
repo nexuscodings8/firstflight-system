@@ -23,6 +23,7 @@ async function sql<T = Record<string, unknown>>(q: string, params: unknown[] = [
   await c.connect();
   try { return (await c.query(q, params)).rows as T[]; } finally { await c.end(); }
 }
+const commissionsOf = (id: string) => sql<Record<string, string>>("select c.kind, c.status, c.amount, c.trigger_amount, c.trigger_currency, c.payment_id, c.payment_approved_at, u.email consultant from commissions c join users u on u.id = c.consultant_id where c.application_id = $1", [id]);
 async function as(browser: Browser, email: string, password = PW) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -217,6 +218,8 @@ test.describe.serial("visa processing workflow and consultant payment entry", ()
     expect((await stageOf(appId)).visa_stage).toBe("FORM_COMPLETED");
     await c.page.reload();
     await expect(c.page.getByTestId("visa-payment-wait")).toBeVisible();
+    // No commission on issuing the invoice or on a payment only submitted.
+    expect(await commissionsOf(appId)).toHaveLength(0);
     await c.close();
   });
 
@@ -230,6 +233,13 @@ test.describe.serial("visa processing workflow and consultant payment entry", ()
     expect(await notes("consultant@firstflight.test", "Visa application moved on")).toBeGreaterThanOrEqual(1);
     // The balance became payable at this stage.
     expect((await sql<{ n: number }>("select count(*)::int n from invoices where application_id = $1 and description like '%Visa service balance%'", [appId]))[0].n).toBe(1);
+    // Approving the payment that settles the initial instalment generates the consultant's commission, once.
+    const cm = await commissionsOf(appId);
+    expect(cm).toHaveLength(1);
+    expect(cm[0]).toMatchObject({ kind: "SERVICE", status: "EARNED", amount: "20000.00", trigger_amount: "200.00", trigger_currency: "USD", consultant: "consultant@firstflight.test" });
+    expect(cm[0].payment_id).toBeTruthy();
+    expect(cm[0].payment_approved_at).toBeTruthy();
+    expect(await notes("consultant@firstflight.test", "Commission earned")).toBeGreaterThanOrEqual(1);
     await f.close();
   });
 
@@ -320,6 +330,8 @@ test.describe.serial("visa processing workflow and consultant payment entry", ()
     await expect(f.page.getByTestId("approval-card").and(f.page.locator(`[data-ref="${sub.submission_ref}"]`))).toContainText("Approved");
     await expect(sql("update payment_submissions set amount = 1 where submission_ref = $1", [sub.submission_ref])).rejects.toThrow(/cannot be changed/);
     await expect(sql("delete from payments where id = $1", [p.id])).rejects.toThrow(/cannot be deleted/);
+    // A later instalment earns no further commission (unless Admin allows it).
+    expect(await commissionsOf(appId)).toHaveLength(1);
     await f.close();
   });
 
@@ -349,6 +361,7 @@ test.describe.serial("visa processing workflow and consultant payment entry", ()
     expect(await notes(who.email, "Visa decision: Approved")).toBe(1);
     await c.page.reload();
     await expect(c.page.getByTestId("visa-decision")).toContainText("Decision: Approved");
+    expect(await commissionsOf(appId)).toHaveLength(1); // completion adds none
     await expect(c.page.getByTestId("visa-tracker").locator('[data-stage="DECISION"]')).toHaveAttribute("data-state", "Completed");
     await expect(c.page.getByTestId("visa-step-6").getByRole("link", { name: /Official decision/ })).toBeVisible();
     // Every step is in the audit history.

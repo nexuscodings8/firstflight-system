@@ -16,7 +16,7 @@ type Db = NodePgDatabase<typeof s>;
 export type X = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Line = { code?: string; accountId?: string; debit?: number; credit?: number; memo?: string }; // amounts in cents
 
-export const SOURCE_LABEL: Record<string, string> = { CLIENT_PAYMENT: "Client payment", REFUND_PAYOUT: "Refund payout", COMMISSION_PAYMENT: "Commission payment", EXPENSE: "Expense", ADJUSTMENT: "Adjustment", RESTATEMENT: "Restated in RWF", RESTATEMENT_REVERSAL: "Restatement reversal" };
+export const SOURCE_LABEL: Record<string, string> = { CLIENT_PAYMENT: "Client payment", REFUND_PAYOUT: "Refund payout", COMMISSION_PAYMENT: "Commission payment", COMMISSION_ACCRUAL: "Commission earned", EXPENSE: "Expense", ADJUSTMENT: "Adjustment", RESTATEMENT: "Restated in RWF", RESTATEMENT_REVERSAL: "Restatement reversal" };
 export const METHOD_ACCOUNT: Record<string, string> = { CASH: "1000", BANK_TRANSFER: "1010", MOBILE_MONEY: "1020", CARD: "1030", LOAN: "1150" };
 export const SERVICE_ACCOUNT: Record<string, string> = { WORK: "4000", STUDY: "4010", VISA: "4020" };
 const c2 = (c: number) => (c / 100).toFixed(2);
@@ -146,7 +146,8 @@ export async function postCommissionPayment(x: X, paymentId: string) {
   return postEntry(x, {
     sourceType: "COMMISSION_PAYMENT", sourceId: p.p.id, sourceRef: p.p.reference, date: p.p.paidOn, currency: "RWF", fx: { amount: orig, currency: p.p.currency, rate },
     description: `Commission payment ${p.p.reference} to ${p.name}${p.p.paymentReference ? `, reference ${p.p.paymentReference}` : ""}`,
-    lines: [{ code: "5000", debit: amount, memo: p.name }, { code: METHOD_ACCOUNT[p.p.method] ?? "1010", credit: amount, memo: p.p.paymentReference ?? undefined }],
+    // The commission was booked as owed (2100) when it was earned; paying it clears the payable.
+    lines: [{ code: "2100", debit: amount, memo: p.name }, { code: METHOD_ACCOUNT[p.p.method] ?? "1010", credit: amount, memo: p.p.paymentReference ?? undefined }],
     recordedById: p.p.recordedById, process: "Commission payment recorded by Finance",
   });
 }
@@ -225,6 +226,36 @@ export async function restateEntry(x: X, e: typeof s.journalEntries.$inferSelect
   return true;
 }
 
+/** Statuses in which a commission is owed to the consultant (booked as an expense and a payable). */
+const OWED = ["EARNED", "APPROVED", "PARTIALLY_PAID", "PAID", "ADJUSTED"];
+const cn = (v: string | null) => Math.round(Number(v ?? 0) * 100);
+
+/**
+ * Keeps the books in step with a commission: what it's owed for is an expense and a "Commissions payable"
+ * (2100) liability, posted as it's earned, corrected, cancelled or reversed. Paying it then clears the payable.
+ * Commissions paid before accrual accounting keep their earlier booking (legacyPaid).
+ */
+export async function accrueCommission(tx: X, commissionId: string, actorId: string | null) {
+  const [c] = await tx.select().from(s.commissions).where(eq(s.commissions.id, commissionId)).for("update");
+  if (!c) return;
+  const target = (OWED.includes(c.status) ? cn(c.amount) : cn(c.paidAmount)) - cn(c.legacyPaid);
+  const delta = target - cn(c.accruedAmount);
+  if (!delta) return;
+  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(s.journalEntries).where(and(eq(s.journalEntries.sourceType, "COMMISSION_ACCRUAL"), sql`${s.journalEntries.sourceId} like ${`${c.id}:%`}`));
+  const [k] = await tx.select({ name: s.users.name }).from(s.users).where(eq(s.users.id, c.consultantId));
+  const amt = Math.abs(delta), up = delta > 0;
+  await postEntry(tx, {
+    sourceType: "COMMISSION_ACCRUAL", sourceId: `${c.id}:${n + 1}`, sourceRef: c.reference, date: new Date(), currency: "RWF",
+    description: `${up ? "Commission owed" : "Commission no longer owed"}: ${c.reference} (${k?.name}), status ${c.status.toLowerCase().replace("_", " ")}`,
+    lines: up ? [{ code: "5000", debit: amt, memo: c.reference }, { code: "2100", credit: amt, memo: k?.name }] : [{ code: "2100", debit: amt, memo: k?.name }, { code: "5000", credit: amt, memo: c.reference }],
+    applicationId: c.applicationId, clientId: c.clientId, recordedById: actorId, process: up ? "Commission earned (accrued)" : "Commission cancelled, reversed or reduced",
+  });
+  await tx.update(s.commissions).set({ accruedAmount: c2(target) }).where(eq(s.commissions.id, c.id));
+}
+
+/** Commissions whose books differ from what is owed (accrued amount out of step). */
+const accrualDue = (x: X) => x.select({ id: s.commissions.id }).from(s.commissions).where(sql`${s.commissions.accruedAmount} <> (case when ${s.commissions.status} in ('EARNED','APPROVED','PARTIALLY_PAID','PAID','ADJUSTED') then ${s.commissions.amount} else ${s.commissions.paidAmount} end) - ${s.commissions.legacyPaid}`);
+
 /** Posts every verified event that has no entry yet and restates earlier foreign-currency entries. Idempotent. */
 export async function syncAll(x: X) {
   let n = 0;
@@ -236,6 +267,7 @@ export async function syncAll(x: X) {
   const done = new Set((await posted("REFUND_PAYOUT")).map((r) => r.id));
   for (const r of await x.select({ id: s.refundRequests.id, sched: s.refundRequests.paymentSchedule }).from(s.refundRequests).where(eq(s.refundRequests.kind, "REFUND")))
     for (const [i, part] of (r.sched ?? []).entries()) if (part.paidAt && !done.has(`${r.id}:${i}`)) if ((await postRefundPayout(x, r.id, i))?.created) n++;
+  for (const c of await accrualDue(x)) { await accrueCommission(x, c.id, null); n++; }
   for (const e of await foreignOpen(x)) if (await restateEntry(x, e)) n += 2;
   // Earlier payments already in RWF books but without their snapshot (RWF payments are filled by the migration).
   for (const p of await x.select({ p: s.payments, cur: s.invoices.currency }).from(s.payments).innerJoin(s.invoices, eq(s.invoices.id, s.payments.invoiceId)).where(isNull(s.payments.rwfAmount))) await paymentSnapshot(x, p.p, p.cur);
@@ -252,7 +284,7 @@ export async function unpostedCount(x: X) {
   const refunds = await x.select({ id: s.refundRequests.id, sched: s.refundRequests.paymentSchedule }).from(s.refundRequests).where(eq(s.refundRequests.kind, "REFUND"));
   const d = refunds.reduce((n, r) => n + (r.sched ?? []).filter((p, i) => p.paidAt && !done.has(`${r.id}:${i}`)).length, 0);
   const e = (await foreignOpen(x)).length;
-  return a.n + b.n + c.n + d + e;
+  return a.n + b.n + c.n + d + e + (await accrualDue(x)).length;
 }
 
 /** Currencies that have records waiting for an exchange rate (they post as soon as Finance sets the rate). */

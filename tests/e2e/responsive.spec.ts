@@ -46,6 +46,18 @@ test("expired promotions are not shown", async ({ page }) => {
   await expect(page.getByText("Expired promotion (test)")).toHaveCount(0);
 });
 
+test("the promotions banner fits the screen and shows one ad at a time", async ({ page }) => {
+  await page.goto("/");
+  const b = page.getByRole("region", { name: "Promotions" });
+  await expect(b).toBeVisible();
+  await expect(b.locator('[data-active="yes"]')).toHaveCount(1);
+  await expect(b.locator('[data-active="yes"]').getByRole("heading")).toBeInViewport();
+  const box = await b.boundingBox();
+  expect(box!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  await expect(b.getByRole("button", { name: "Pause promotions" })).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
 test("client portal and staff dashboard fit the screen", async ({ page }) => {
   for (const [email, home] of [["client@firstflight.test", /\/portal/], ["finance@firstflight.test", /\/staff/]] as const) {
     await page.context().clearCookies();
