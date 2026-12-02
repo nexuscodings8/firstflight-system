@@ -1,4 +1,20 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
+
+// cPanel/DirectAdmin ("Setup Node.js App") keeps node_modules in ~/nodevenv/… and links it into the app folder.
+// The build only reads files inside its root, so the root becomes the folder containing both the app and the
+// real node_modules. Elsewhere (Render, a PC) node_modules is inside the app, and the root is the app itself.
+function buildRoot() {
+  const app = path.resolve(__dirname);
+  let real = app;
+  try { real = path.dirname(fs.realpathSync(path.join(app, "node_modules"))); } catch { return app; }
+  const a = app.split(path.sep), b = real.split(path.sep);
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return a.slice(0, i).join(path.sep) || path.sep;
+}
+const root = buildRoot();
 
 const nextConfig: NextConfig = {
   // Pages read live database data and the session on every request, so Cache Components is off
@@ -8,6 +24,7 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "12mb" }, // document uploads (10 MB max per file, checked in code)
   },
   poweredByHeader: false,
+  outputFileTracingRoot: root,
   async headers() {
     const common = [
       { key: "X-Content-Type-Options", value: "nosniff" },
@@ -32,6 +49,7 @@ const nextConfig: NextConfig = {
     }];
   },
   turbopack: {
+    root,
     rules: {
       "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" },
     },
