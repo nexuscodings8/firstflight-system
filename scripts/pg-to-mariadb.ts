@@ -4,6 +4,9 @@
 //   export   PostgreSQL → a file           PG_DATABASE_URL=postgres://…  npx tsx scripts/pg-to-mariadb.ts export ff-export.jsonl.gz
 //   import   the file → MariaDB (empty)    DATABASE_URL=mysql://…        npx tsx scripts/pg-to-mariadb.ts import ff-export.jsonl.gz
 //   verify   the file ↔ MariaDB            DATABASE_URL=mysql://…        npx tsx scripts/pg-to-mariadb.ts verify ff-export.jsonl.gz
+//   reset    empties a MariaDB database that only holds test sign-ups, so the import can run:
+//            npx tsx scripts/pg-to-mariadb.ts reset <database name>   (refused if it has applications,
+//            payments, invoices or journal entries; tables, rules and migrations are kept)
 //
 // The PostgreSQL database is only read, never changed. Import refuses a MariaDB database that already has users.
 // The export file holds every record (including password hashes and client documents' details): keep it private
@@ -181,6 +184,27 @@ async function verify() {
   if (problems) process.exitCode = 1;
 }
 
-const run = { export: exportPg, import: importMy, verify }[mode as "export"];
-if (!run || !file) { console.error("Usage: pg-to-mariadb.ts export|import|verify <file.jsonl.gz>"); process.exit(1); }
+// ---------- reset (empty a database that only has test sign-ups) ----------
+async function reset() {
+  const c = await myConn();
+  const [[{ d }]] = (await c.query("select database() d")) as unknown as [{ d: string }[]];
+  if (file !== d) throw new Error(`Type the database name to confirm: reset ${d}`);
+  for (const t of ["applications", "payments", "invoices", "journal_entries", "commissions", "expenses"]) {
+    const [[{ n }]] = (await c.query(`select count(*) n from \`${t}\``)) as unknown as [{ n: string }[]];
+    if (Number(n) > 0) throw new Error(`Refused: ${t} has ${n} records. This database holds real data and is not emptied.`);
+  }
+  const [[{ n: users }]] = (await c.query("select count(*) n from users")) as unknown as [{ n: string }[]];
+  if (Number(users) > 5) throw new Error(`Refused: ${users} user accounts. This database is not emptied.`);
+  // Only real tables (not the employee-number sequence, not the migration history).
+  const [tables] = (await c.query("select table_name t from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE' and table_name <> '__drizzle_migrations'")) as unknown as [{ t: string }[]];
+  await c.query("SET FOREIGN_KEY_CHECKS = 0");
+  for (const { t } of tables) await c.query(`TRUNCATE TABLE \`${t}\``);
+  await c.query("SET FOREIGN_KEY_CHECKS = 1");
+  await c.query("SELECT SETVAL(employee_number_seq, 0)").catch(() => {});
+  await c.end();
+  console.log(`Emptied ${tables.length} tables in ${d} (${users} test account(s) removed). Tables and rules are kept: run the import now.`);
+}
+
+const run = { export: exportPg, import: importMy, verify, reset }[mode as "export"];
+if (!run || !file) { console.error("Usage: pg-to-mariadb.ts export|import|verify <file.jsonl.gz> | reset <database name>"); process.exit(1); }
 run().catch((e) => { console.error(`${mode} failed: ${e.message}`); process.exit(1); });
