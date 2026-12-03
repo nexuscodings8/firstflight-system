@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { and, count, desc, eq, gte, like, lt, ne, notLike, or } from "drizzle-orm";
+import { emailProvider } from "@/lib/mailer";
 import { db, schema as s } from "@/db";
 import { getOffice, currentTemplate, SERVICES } from "@/lib/settings";
 import { requireUser } from "@/lib/auth";
@@ -35,7 +36,7 @@ export default async function LaunchChecks() {
   const sample = templates.filter((t) => t.body.includes("[SAMPLE TEXT"));
   const url = siteUrl();
   const upload = env.UPLOAD_DIR || "./storage/uploads";
-  const emailOn = !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+  const emailOn = !!emailProvider();
 
   const checks: Check[] = [
     { area: "Accounts", name: "A real administrator account", state: realAdmins ? "pass" : "fail", detail: realAdmins ? `${realAdmins} administrator account(s) with a real email address and a personal password.` : "Only the demo administrator exists.", fix: "Add FIRST FLIGHT's administrator under Users. After they choose their password, sign in as them.", href: "/staff/users" },
@@ -43,7 +44,7 @@ export default async function LaunchChecks() {
     { area: "Setup", name: "Sample-data notice removed", state: env.NEXT_PUBLIC_SAMPLE_DATA === "true" ? "fail" : "pass", detail: env.NEXT_PUBLIC_SAMPLE_DATA === "true" ? "The website footer says the content is sample data." : "No sample-data notice.", fix: "On Render, delete NEXT_PUBLIC_SAMPLE_DATA, then redeploy." },
     { area: "Setup", name: "Automatic sample data off", state: env.SEED_ON_EMPTY === "true" ? "warn" : "pass", detail: env.SEED_ON_EMPTY === "true" ? "If the database were ever empty, a deploy would fill it with sample data and demo accounts." : "Deploys never add sample data.", fix: "On Render, delete SEED_ON_EMPTY and SEED_PASSWORD." },
     { area: "Setup", name: "Secure public address", state: url.startsWith("https://") ? "pass" : "fail", detail: url, fix: "Set APP_URL to the site's https:// address (for example your own domain once it is connected)." },
-    { area: "Email", name: "Email notifications connected", state: emailOn ? (lastEmail?.status === "FAILED" ? "fail" : "pass") : "warn", detail: !emailOn ? "Not connected: people only see notifications inside the system." : lastEmail ? `Last email ${lastEmail.status === "SENT" ? "sent" : lastEmail.status.toLowerCase()} ${dateTime(lastEmail.createdAt)}${lastEmail.error ? `: ${lastEmail.error}` : ""}.` : "Connected; nothing sent yet.", fix: "Create a Resend account, verify your domain, then add RESEND_API_KEY and EMAIL_FROM on Render." },
+    { area: "Email", name: "Email notifications connected", state: emailOn ? (lastEmail?.status === "FAILED" ? "fail" : "pass") : "warn", detail: !emailOn ? "Not connected: people only see notifications inside the system." : lastEmail ? `Last email ${lastEmail.status === "SENT" ? "sent" : lastEmail.status.toLowerCase()} ${dateTime(lastEmail.createdAt)}${lastEmail.error ? `: ${lastEmail.error}` : ""}.` : "Connected; nothing sent yet.", fix: "Create a mailbox such as no-reply@your-domain on the hosting, then set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and EMAIL_FROM (or RESEND_API_KEY and EMAIL_FROM for Resend) and restart." },
     {
       area: "Documents", name: "Permanent document storage",
       state: storageError ? "fail" : storageMode() === "object" || upload.startsWith("/var/data") ? "pass" : "fail",

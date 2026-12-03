@@ -18,7 +18,8 @@
     "db:ledger-sync": "tsx --env-file-if-exists=.env scripts/ledger-sync.ts",
     "hosting-build": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && next build",
     "db:copy-from-postgres": "tsx --env-file-if-exists=.env scripts/pg-to-mariadb.ts",
-    "hosting-update": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && bash scripts/fetch-build.sh"
+    "hosting-update": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && bash scripts/fetch-build.sh",
+    "email:test": "tsx --env-file-if-exists=.env scripts/email-test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
@@ -28,6 +29,7 @@
     "exceljs": "^4.4.0",
     "mysql2": "^3.26.0",
     "next": "16.4.6",
+    "nodemailer": "^7.0.13",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "19.3.0",
@@ -40,6 +42,7 @@
     "@tailwindcss/turbopack": "4.3.3",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",

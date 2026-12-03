@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { emailProvider } from "@/lib/mailer";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { mineWhere } from "@/lib/notices";
@@ -145,7 +146,7 @@ export default async function Overview() {
     db.query.invoices.findMany({ where: inArray(s.invoices.status, ["ISSUED", "PARTIALLY_PAID"]), columns: { amount: true, currency: true, status: true }, with: { payments: { columns: { amount: true } } } }),
     n(db.select({ n: count() }).from(s.enquiries).where(eq(s.enquiries.status, "NEW"))),
   ]);
-  const emailOff = !(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+  const emailOff = !emailProvider();
   return (
     <div className="grid gap-5">
       <H1>Welcome, {first}</H1>
