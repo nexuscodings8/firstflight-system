@@ -803,7 +803,10 @@ export const notifications = mysqlTable("notifications", {
 }, (t) => [index("notifications_user_idx").on(t.userId, t.readAt), index("notifications_role_idx").on(t.role, t.readAt)]);
 
 // Every email the system tries to send. SKIPPED means email is not connected yet (no RESEND_API_KEY).
-export const emailStatus = enumType(["SENT", "FAILED", "SKIPPED"]);
+// SENT = accepted by the mail server (the system can't see into the recipient's inbox); SENDING = in progress.
+export const emailStatus = enumType(["SENT", "FAILED", "SKIPPED", "SENDING"]);
+export const emailDepartment = enumType(["GENERAL", "FINANCE", "ADMIN"]);
+export type EmailAttachmentRef = { kind: "INVOICE" | "RECEIPT" | "UPLOAD"; id: string; name: string; mime?: string };
 export const emailLog = mysqlTable("email_log", {
   id: id(),
   toEmail: longtext("to_email").notNull(),
@@ -811,8 +814,18 @@ export const emailLog = mysqlTable("email_log", {
   status: emailStatus("status").notNull(),
   error: longtext("error"),
   body: longtext("body"), // the message as sent, with secure link tokens removed
+  // Departmental emails (older rows: empty, meaning the general sender).
+  department: emailDepartment("department"),
+  fromEmail: longtext("from_email"),
+  replyTo: longtext("reply_to"),
+  clientId: varchar("client_id", { length: 36 }).references(() => users.id),
+  sentById: varchar("sent_by_id", { length: 36 }).references(() => users.id),
+  attachments: json("attachments").$type<EmailAttachmentRef[]>(),
+  messageId: longtext("message_id"), // the mail server's id for the message
+  idempotencyKey: varchar("idempotency_key", { length: 64 }).unique(), // one send per form submission
+  sentAt: datetime("sent_at", { mode: "date", fsp: 3 }),
   createdAt: created(),
-}, (t) => [index("email_log_created_idx").on(t.createdAt)]);
+}, (t) => [index("email_log_created_idx").on(t.createdAt), index("email_log_client_idx").on(t.clientId, t.createdAt), index("email_log_department_idx").on(t.department, t.createdAt)]);
 
 // ---------- website content ----------
 export const promotions = mysqlTable("promotions", {

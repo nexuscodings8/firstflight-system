@@ -1,7 +1,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
-import { deliver, type Sent } from "./mailer";
+import { deliver, departmentSender, type Sent } from "./mailer";
 import { absolute, getEmailSettings, getSupport, supportLines, type SupportInfo } from "./email-settings";
 
 /** Public address of the site, for links in emails. Render sets RENDER_EXTERNAL_URL automatically. */
@@ -27,13 +27,13 @@ export async function sendEmailResult(to: string, subject: string, body: string,
   const { status, error } = await deliver({ to, subject, html, text });
   // The copy kept for staff never contains a usable link: tokens are removed.
   const kept = body.replace(/([?&]token=)[A-Za-z0-9_-]+/g, "$1[removed]").slice(0, 8000);
-  try { await db.insert(s.emailLog).values({ toEmail: to, subject, status, error, body: kept }); } catch { /* logging must not break the request */ }
+  try { await db.insert(s.emailLog).values({ toEmail: to, subject, status, error, body: kept, department: "GENERAL", fromEmail: departmentSender("GENERAL").address, sentAt: status === "SENT" ? new Date() : null }); } catch { /* logging must not break the request */ }
   return { status, error };
 }
 
 /** The branded email: logo, message (links clickable), optional button, and the official contacts. Table layout
  * with inline styles, which mail apps on phones and computers display reliably. */
-export function emailHtml(x: { body: string; url?: string; button: string; logo: string; contacts: SupportInfo }) {
+export function emailHtml(x: { body: string; url?: string; button: string; logo: string; contacts: SupportInfo; note?: string }) {
   const linkify = (t: string) => esc(t).replace(/(https?:\/\/[^\s<]+)/g, (u) => `<a href="${u}" style="color:#04429f;word-break:break-all">${u}</a>`);
   const lines = supportLines(x.contacts).map((l) => {
     if (l.startsWith("Phone: ")) return `Phone: ${x.contacts.phones.map((p) => `<a href="tel:${p.replace(/[^\d+]/g, "")}" style="color:#04429f">${esc(p)}</a>`).join(" / ")}`;
@@ -50,7 +50,7 @@ export function emailHtml(x: { body: string; url?: string; button: string; logo:
 ${x.url ? `<p style="margin:22px 0 4px"><a href="${esc(x.url)}" style="display:inline-block;background:#04429f;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:bold">${esc(x.button)}</a></p>` : ""}</td></tr>
 <tr><td style="padding:16px 24px;background:#f6f8fc;border-top:1px solid #e2e8f3;font-size:13px;line-height:1.6;color:#33415e">
 <strong style="color:#04429f">Need help? Contact FIRST FLIGHT LTD</strong><br>${lines.join("<br>")}
-<p style="margin:10px 0 0;font-size:12px;color:#5b6884">This is an automatic message from FIRST FLIGHT. Replies may not be read: please contact our support team using the details above.</p></td></tr>
+<p style="margin:10px 0 0;font-size:12px;color:#5b6884">${esc(x.note ?? "This is an automatic message from FIRST FLIGHT. Replies may not be read: please contact our support team using the details above.")}</p></td></tr>
 </table></td></tr></table></body></html>`;
 }
 

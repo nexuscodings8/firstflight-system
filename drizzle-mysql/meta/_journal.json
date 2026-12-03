@@ -15,6 +15,13 @@
       "when": 1796214727375,
       "tag": "0001_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1796291828695,
+      "tag": "0002_department_email",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { and, count, desc, eq, gte, like, lt, ne, notLike, or } from "drizzle-orm";
-import { emailProvider } from "@/lib/mailer";
+import { and, count, desc, eq, gte, isNull, like, lt, ne, notLike, or } from "drizzle-orm";
+import { departmentSender, emailProvider } from "@/lib/mailer";
 import { db, schema as s } from "@/db";
 import { getOffice, currentTemplate, SERVICES } from "@/lib/settings";
 import { requireUser } from "@/lib/auth";
@@ -28,7 +28,7 @@ export default async function LaunchChecks() {
     n(db.select({ n: count() }).from(s.visaGuidance).where(and(eq(s.visaGuidance.status, "PUBLISHED"), eq(s.visaGuidance.reviewState, "CURRENT"), gte(s.visaGuidance.lastCheckedAt, stale)))),
     n(db.select({ n: count() }).from(s.visaGuidance).where(and(eq(s.visaGuidance.status, "PUBLISHED"), or(ne(s.visaGuidance.reviewState, "CURRENT"), lt(s.visaGuidance.lastCheckedAt, stale))))),
     n(db.select({ n: count() }).from(s.whatsappContacts).where(eq(s.whatsappContacts.active, true))),
-    db.select().from(s.emailLog).orderBy(desc(s.emailLog.createdAt)).limit(1).then((r) => r[0]),
+    db.select().from(s.emailLog).where(or(isNull(s.emailLog.department), eq(s.emailLog.department, "GENERAL"))).orderBy(desc(s.emailLog.createdAt)).limit(1).then((r) => r[0]), // company sender only
     storageSelfTest(),
   ]);
   const office = await getOffice();
@@ -45,6 +45,12 @@ export default async function LaunchChecks() {
     { area: "Setup", name: "Automatic sample data off", state: env.SEED_ON_EMPTY === "true" ? "warn" : "pass", detail: env.SEED_ON_EMPTY === "true" ? "If the database were ever empty, a deploy would fill it with sample data and demo accounts." : "Deploys never add sample data.", fix: "On Render, delete SEED_ON_EMPTY and SEED_PASSWORD." },
     { area: "Setup", name: "Secure public address", state: url.startsWith("https://") ? "pass" : "fail", detail: url, fix: "Set APP_URL to the site's https:// address (for example your own domain once it is connected)." },
     { area: "Email", name: "Email notifications connected", state: emailOn ? (lastEmail?.status === "FAILED" ? "fail" : "pass") : "warn", detail: !emailOn ? "Not connected: people only see notifications inside the system." : lastEmail ? `Last email ${lastEmail.status === "SENT" ? "sent" : lastEmail.status.toLowerCase()} ${dateTime(lastEmail.createdAt)}${lastEmail.error ? `: ${lastEmail.error}` : ""}.` : "Connected; nothing sent yet.", fix: "Create a mailbox such as no-reply@your-domain on the hosting, then set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and EMAIL_FROM (or RESEND_API_KEY and EMAIL_FROM for Resend) and restart." },
+    ...(["FINANCE", "ADMIN"] as const).map((d) => {
+      const x = departmentSender(d), box = d === "FINANCE" ? "finance@firstflightltd.com" : "admin@firstflightltd.com";
+      return { area: "Email", name: `${d === "FINANCE" ? "Finance" : "Administration"} mailbox connected`, state: (x.ready && !x.mismatch ? "pass" : "warn") as "pass" | "warn",
+        detail: x.ready ? `Sends from ${x.address}, replies to ${x.replyTo}.${x.mismatch ? " The sending address differs from the mailbox the server logs in with." : ""}` : `Not connected: ${d === "FINANCE" ? "Finance can't email clients" : "official emails can't be sent"} from ${box}. Automated emails are not affected.`,
+        fix: `Create the mailbox ${box} in DirectAdmin, then add ${d}_SMTP_USER, ${d}_SMTP_PASS and ${d}_EMAIL_FROM to the server's .env and restart.` };
+    }),
     {
       area: "Documents", name: "Permanent document storage",
       state: storageError ? "fail" : storageMode() === "object" || upload.startsWith("/var/data") ? "pass" : "fail",
