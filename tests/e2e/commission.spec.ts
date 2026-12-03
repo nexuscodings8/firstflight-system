@@ -124,7 +124,7 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await a.page.getByRole("button", { name: "Create account" }).click();
     await ok(a.page, /Employee number: FF-EMP-\d{4}/);
     consEmp = (await a.page.getByRole("status").filter({ hasText: "Employee number" }).first().textContent())!.match(/FF-EMP-\d{4,}/)![0];
-    const temp = (await a.page.getByTestId("temp-password").textContent())!.trim();
+    const invite = (await a.page.getByTestId("invite-link").textContent())!.trim();
     expect(nums.map((n) => n.employee_number)).not.toContain(consEmp);
     // Search by employee number.
     await a.page.goto(`/staff/users?q=${consEmp}`);
@@ -146,12 +146,12 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
     await a.close();
 
     // The new consultant chooses a password and sees their employee number.
-    const n = await as(browser, cons.email, temp);
-    await n.page.getByLabel("Temporary password").fill(temp);
-    await n.page.getByLabel("New password", { exact: true }).fill(cons.password);
-    await n.page.getByLabel("Repeat new password").fill(cons.password);
-    await n.page.getByRole("button", { name: "Change password" }).click();
-    await n.page.getByRole("link", { name: "Continue" }).click();
+    const ctxN = await browser.newContext();
+    const n = { page: await ctxN.newPage(), close: () => ctxN.close() };
+    await n.page.goto(new URL(invite).pathname + new URL(invite).search);
+    await n.page.getByLabel("Create Password", { exact: true }).fill(cons.password);
+    await n.page.getByLabel("Confirm Password", { exact: true }).fill(cons.password);
+    await n.page.getByRole("button", { name: "Activate and sign in" }).click();
     await expect(n.page.getByTestId("dashboard-employee-number")).toContainText(consEmp);
     await n.page.goto("/staff/profile");
     await expect(n.page.getByTestId("profile-employee-number")).toHaveText(`Employee Number: ${consEmp}`);

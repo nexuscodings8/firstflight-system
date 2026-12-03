@@ -2,6 +2,8 @@
 import { blocked, clientIp, hit } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { sendClientWelcome } from "@/lib/client-welcome";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema as s } from "@/db";
@@ -36,7 +38,10 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   const [u] = await db.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone, passwordHash: await bcrypt.hash(p.data.password, 12), activatedAt: new Date() }).returning({ id: s.users.id });
   await logActivity(db, { actorId: u.id, action: "user.registered", entityType: "user", entityId: u.id, summary: `${p.data.name} created a client account` });
   await createSession(u.id);
-  redirect(safeNext(fd.get("next")) ?? "/portal");
+  // The welcome email goes out after the response: the client continues straight away, whether or not it arrives.
+  const next = safeNext(fd.get("next"));
+  after(() => sendClientWelcome(u.id, next));
+  redirect(next ?? "/portal");
 }
 
 /** Client portal sign-in. Staff and administrators use the separate staff portal (/staff/login). */

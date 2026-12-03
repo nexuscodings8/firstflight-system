@@ -158,19 +158,16 @@ test.describe.serial("phase 2: staff workflows", () => {
     await a.page.getByLabel("Email").fill(email);
     await a.page.getByLabel("Role").first().selectOption("CONSULTANT");
     await a.page.getByRole("button", { name: "Create account" }).click();
-    const temp = (await a.page.getByTestId("temp-password").textContent())!.trim();
-    expect(temp).toMatch(/^Ff-/);
+    // No password is shown or emailed: the new member gets a single-use invitation link (shown here because tests send no email).
+    await expect(a.page.getByTestId("temp-password")).toHaveCount(0);
+    const link = (await a.page.getByTestId("invite-link").textContent())!.trim();
+    expect(link).toMatch(/\/activate\?token=[A-Za-z0-9_-]+$/);
 
     const n = await (await browser.newContext()).newPage();
-    await signIn(n, email, temp);
-    await expect(n).toHaveURL(/\/account\/password\?required=1/);
-    await n.goto("/staff");
-    await expect(n).toHaveURL(/\/account\/password/);
-    await n.getByLabel("Temporary password").fill(temp);
-    await n.getByLabel("New password", { exact: true }).fill("Consultant-own-2026");
-    await n.getByLabel("Repeat new password").fill("Consultant-own-2026");
-    await n.getByRole("button", { name: "Change password" }).click();
-    await n.getByRole("link", { name: "Continue" }).click();
+    await n.goto(new URL(link).pathname + new URL(link).search);
+    await n.getByLabel("Create Password", { exact: true }).fill("Consultant-own-2026");
+    await n.getByLabel("Confirm Password", { exact: true }).fill("Consultant-own-2026");
+    await n.getByRole("button", { name: "Activate and sign in" }).click();
     await expect(n.getByRole("heading", { name: /Welcome, Test/ })).toBeVisible();
 
     await a.page.reload();

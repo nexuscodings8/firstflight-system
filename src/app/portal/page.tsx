@@ -1,5 +1,7 @@
 import { stepFacts } from "@/lib/applications";
 import Link from "next/link";
+import { SupportContacts } from "@/components/support-contacts";
+import { getSupport } from "@/lib/email-settings";
 import { desc } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
@@ -66,6 +68,7 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
         {!notes.length && <p className="mt-2 muted">No updates yet.</p>}
         {notes.length > 0 && <Link href="/portal/notifications" className="mt-2 inline-block text-sm font-semibold text-brand underline">All notifications</Link>}
       </section>
+      <SupportContacts info={await getSupport()} compact />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use server";
-// Administrator user management. Temporary passwords are shown once to the admin and must be changed at first sign-in.
-import { randomInt } from "node:crypto";
+// Administrator user management. New staff get an emailed single-use link to create their own password; a password
+// reset sends a reset link. No password is ever generated for, shown to or emailed by an administrator.
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, ne } from "drizzle-orm";
@@ -8,20 +9,20 @@ import { z } from "zod";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
-import { sendEmail } from "@/lib/email";
+import { sendEmailResult, siteUrl } from "@/lib/email";
+import { sendStaffInvite } from "@/lib/staff-invite";
+import { createResetToken } from "@/lib/tokens";
 import { label } from "@/lib/format";
 import type { Role } from "@/lib/permissions";
 
-export type UserState = { ok?: string; error?: string; tempPassword?: string; forEmail?: string } | undefined;
+// link: shown to the administrator only when the email could not be delivered, so they can pass it on in person.
+export type UserState = { ok?: string; error?: string; link?: string; forEmail?: string } | undefined;
 const STAFF: Role[] = ["CONSULTANT", "FINANCE", "CONTENT_MANAGER", "ADMIN"];
 const ALL: Role[] = [...STAFF, "CLIENT"];
 
-/** Readable temporary password without look-alike characters, e.g. "Kigali-7m4q-9tzr". */
-function tempPassword() {
-  const a = "abcdefghjkmnpqrstuvwxyz23456789";
-  const pick = (n: number) => Array.from({ length: n }, () => a[randomInt(a.length)]).join("");
-  return `Ff-${pick(4)}-${pick(4)}-${pick(4)}`;
-}
+/** A password nobody knows (the account can't be signed in to until its owner creates a password via the link). */
+const unusablePassword = () => bcrypt.hash(randomBytes(32).toString("base64url"), 10);
+const delivery = (r: { status: string; error: string | null }) => (r.status === "SENT" ? "emailed" : r.status === "SKIPPED" ? "NOT emailed (email isn't configured)" : `NOT emailed (${r.error ?? "delivery failed"})`);
 
 const NewStaff = z.object({
   name: z.string().trim().min(2, "Enter the person's full name").max(120),
@@ -35,16 +36,28 @@ export async function createStaff(_: UserState, fd: FormData): Promise<UserState
   const p = NewStaff.safeParse({ name: fd.get("name"), email: fd.get("email"), phone: String(fd.get("phone") ?? "") || undefined, role: fd.get("role") });
   if (!p.success) return { error: p.error.issues[0].message };
   if (await db.query.users.findFirst({ where: eq(s.users.email, p.data.email), columns: { id: true } })) return { error: "An account with this email already exists. Change its role or reset its password below instead." };
-  const pw = tempPassword();
-  // The database gives every staff account its unique employee number (see migration 0007).
-  const emp = await db.transaction(async (tx) => {
-    const [u] = await tx.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone ?? null, role: p.data.role, passwordHash: await bcrypt.hash(pw, 12), mustChangePassword: true }).returning({ id: s.users.id, employeeNumber: s.users.employeeNumber });
+  // The database gives every staff account its unique employee number (see migration 0001_rules).
+  const created = await db.transaction(async (tx) => {
+    const [u] = await tx.insert(s.users).values({ name: p.data.name, email: p.data.email, phone: p.data.phone ?? null, role: p.data.role, passwordHash: await unusablePassword(), mustChangePassword: true }).returning({ id: s.users.id, employeeNumber: s.users.employeeNumber });
     await logActivity(tx, { actorId: admin.id, action: "user.created", entityType: "user", entityId: u.id, summary: `${admin.name} created a ${label(p.data.role)} account for ${p.data.name} (${p.data.email}), employee number ${u.employeeNumber}` });
-    return u.employeeNumber;
+    return u;
   });
-  await sendEmail(p.data.email, "Your FIRST FLIGHT staff account", `Hello ${p.data.name},\n\nAn account has been created for you as ${label(p.data.role)}. Your employee number is ${emp}. Sign in on the Staff portal with this email address; your administrator will give you a temporary password, and you will choose your own at first sign-in.`, "/staff/login");
+  // After the account exists: an email problem never undoes it (the invitation can be resent).
+  const r = await sendStaffInvite(created.id, admin, "created");
   revalidatePath("/staff/users");
-  return { ok: `Account created for ${p.data.name}. Employee number: ${emp}.`, tempPassword: pw, forEmail: p.data.email };
+  if (r.status === undefined) return { ok: `Account created for ${p.data.name}. Employee number: ${created.employeeNumber}.`, error: r.error };
+  return { ok: `Account created for ${p.data.name}. Employee number: ${created.employeeNumber}. Invitation ${delivery(r)}${r.status === "SENT" ? ` to ${p.data.email}: it contains a secure link to create a password (valid ${r.days} days).` : "."}`, ...(r.status !== "SENT" ? { link: r.link, forEmail: p.data.email } : {}) };
+}
+
+/** Sends a new invitation to a staff member who hasn't created their password yet (the earlier link stops working). */
+export async function resendInvite(_: UserState, fd: FormData): Promise<UserState> {
+  const admin = await requireUser(["ADMIN"]);
+  const t = await target(admin, fd);
+  if ("error" in t) return { error: t.error };
+  const r = await sendStaffInvite(t.u.id, admin, "resend");
+  revalidatePath("/staff/users");
+  if (r.status === undefined) return { error: r.error };
+  return { ok: `New invitation ${delivery(r)}${r.status === "SENT" ? ` to ${t.u.email}. The earlier link no longer works.` : "."}`, ...(r.status !== "SENT" ? { link: r.link, forEmail: t.u.email } : {}) };
 }
 
 async function target(admin: { id: string }, fd: FormData) {
@@ -60,18 +73,18 @@ async function wouldRemoveLastAdmin(userId: string) {
   return others.length === 0;
 }
 
+/** Emails a password reset link (valid 24 hours). The current password keeps working until the person uses it. */
 export async function resetPassword(_: UserState, fd: FormData): Promise<UserState> {
   const admin = await requireUser(["ADMIN"]);
   const t = await target(admin, fd);
   if ("error" in t) return { error: t.error };
-  const pw = tempPassword();
-  await db.transaction(async (tx) => {
-    await tx.update(s.users).set({ passwordHash: await bcrypt.hash(pw, 12), mustChangePassword: true }).where(eq(s.users.id, t.u.id));
-    await tx.delete(s.sessions).where(eq(s.sessions.userId, t.u.id)); // sign them out everywhere
-    await logActivity(tx, { actorId: admin.id, action: "user.password_reset", entityType: "user", entityId: t.u.id, summary: `${admin.name} reset the password for ${t.u.name}` });
-  });
+  if (t.u.role !== "CLIENT" && !t.u.activatedAt && t.u.mustChangePassword) return resendInvite(_, fd);
+  const token = await createResetToken(t.u.id, 24, admin.id);
+  const link = `${siteUrl()}/reset-password?token=${token}`;
+  const r = await sendEmailResult(t.u.email, "Reset your FIRST FLIGHT password", `Hello ${t.u.name},\n\nAn administrator sent you a link to choose a new password for your FIRST FLIGHT ${t.u.role === "CLIENT" ? "client" : "staff"} account. Open it within 24 hours:\n${link}\n\nYour current password keeps working until you choose a new one. If you didn't expect this, contact us.`, link, { button: "Choose a new password" });
+  await logActivity(db, { actorId: admin.id, action: "user.password_reset", entityType: "user", entityId: t.u.id, summary: `${admin.name} sent a password reset link to ${t.u.name}: ${r.status === "SENT" ? "emailed" : r.status === "SKIPPED" ? "not emailed (email isn't configured)" : `email failed: ${r.error}`}` });
   revalidatePath("/staff/users");
-  return { ok: `Password reset for ${t.u.name}. They have been signed out.`, tempPassword: pw, forEmail: t.u.email };
+  return { ok: `Password reset link ${delivery(r)}${r.status === "SENT" ? ` to ${t.u.email} (valid 24 hours).` : "."}`, ...(r.status !== "SENT" ? { link, forEmail: t.u.email } : {}) };
 }
 
 export async function setActive(_: UserState, fd: FormData): Promise<UserState> {
