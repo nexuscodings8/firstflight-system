@@ -323,15 +323,15 @@ test.describe.serial("final collection, completion, refund and reapplication", (
     await c.close();
   });
 
-  test("the validated initial payment earned one commission for the consultant who served the client; completing (twice) doesn't add another", async ({ browser }) => {
+  test("the validated initial payment earned one commission for the consultant who served the client; a completed application can't be completed again", async ({ browser }) => {
     const k = await as(browser, "consultant@firstflight.test");
     await k.page.goto(appPath);
     const ref = (await k.page.getByText(/FF-WA-\d{4}-\d{4}/).first().textContent())!.match(/FF-WA-\d{4}-\d{4}/)![0];
     await expect(k.page.getByTestId("served-by-name")).toContainText("Sandrine Umutoni");
     await expect(k.page.getByTestId("served-by-commission")).toContainText("20,000 RWF · Approved / Earned");
-    // Saving the completed status again must not create a second commission.
-    await k.page.getByLabel("Status").selectOption("COMPLETED");
-    await k.page.getByRole("button", { name: "Save progress" }).click();
+    // A completed application can't be saved again (it stays completed), so no second commission can arise.
+    await expect(k.page.getByTestId("progress-completed")).toContainText("Only an administrator can reopen or correct one");
+    await expect(k.page.getByLabel("Status", { exact: true })).toHaveCount(0);
     await k.page.goto("/staff/commissions");
     await expect(k.page.getByTestId("commission-row").filter({ hasText: ref })).toHaveCount(1);
     await expect(k.page.getByTestId("commission-row").filter({ hasText: ref }).getByTestId("commission-status")).toHaveText("Approved / Earned");

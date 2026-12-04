@@ -39,6 +39,7 @@ import { scopeOf } from "@/lib/fee-scope";
 import { ProgressForm, RequestDocumentForm, ReviewControls, UpdateForm } from "@/components/case-tools";
 
 import { HOLD_TEXT } from "@/lib/app-status";
+import { StatusHistory } from "@/components/status-history";
 
 export const metadata = { title: "Application" };
 
@@ -74,7 +75,7 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
       >
         <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
           <InvoicesPanel app={app} mode={finance ? "finance" : "summary"} rules={rules} rates={await rateOptions()} notices={n(["payments"])} />
-          {work && <section className="card p-6">{user.role !== "FINANCE" && <div className="mb-4"><PortalAccessBox clientId={app.clientId} canAct /></div>}{user.role !== "FINANCE" && <p className="mb-4 rounded-xl bg-mist p-3 text-sm">Client paid you or the office directly? <Link className="font-semibold text-brand underline" href={`/staff/record-payment?app=${app.id}`} data-testid="record-payment-link">Record client payment</Link> for Finance to approve.</p>}<h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} visaFlow={!!app.visaStage} />}</section>}
+          {work && <section className="card p-6">{user.role !== "FINANCE" && <div className="mb-4"><PortalAccessBox clientId={app.clientId} canAct /></div>}{user.role !== "FINANCE" && <p className="mb-4 rounded-xl bg-mist p-3 text-sm">Client paid you or the office directly? <Link className="font-semibold text-brand underline" href={`/staff/record-payment?app=${app.id}`} data-testid="record-payment-link">Record client payment</Link> for Finance to approve.</p>}<h2 className="mb-3 text-xl">Progress</h2>{app.status === "ON_HOLD" ? <p className="text-sm font-semibold text-amber-900" data-testid="progress-suspended">{HOLD_TEXT}</p> : <ProgressForm applicationId={app.id} stage={app.stage} status={app.status} visaFlow={!!app.visaStage} admin={user.role === "ADMIN"} closedRefund={app.closedReason === "REFUND_ACCEPTED"} />}</section>}
         </div>
         <VisaFlowPanel app={app} mode="staff" canWork={work} role={user.role} notices={n(["visa"])} blockedReason={app.visaStage === "FORM_COMPLETED" ? await visaBlock(db, app.id, "APPOINTMENT") : null} />
         <CompletionBox app={app} policy={await getRefundPolicy(app.service)} admin={user.role === "ADMIN"} />
@@ -104,6 +105,7 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
         {user.role !== "FINANCE" && <AssignmentPanel app={app} admin={user.role === "ADMIN"} />}
         <ServedByBox app={app} admin={user.role === "ADMIN"} commission={(await db.query.commissions.findFirst({ where: and(eq(s.commissions.applicationId, app.id), eq(s.commissions.kind, "SERVICE"), ne(s.commissions.status, "CANCELLED")), columns: { reference: true, status: true, amount: true, currency: true } })) ?? null}
           consultants={user.role === "ADMIN" ? await db.select({ id: s.users.id, name: s.users.name, active: s.users.active }).from(s.users).where(eq(s.users.role, "CONSULTANT")).orderBy(desc(s.users.active), asc(s.users.name)) : []} />
+        <StatusHistory applicationId={app.id} current={{ stage: app.stage, status: app.status }} />
         <section className="card p-6">
           <h2 className="text-xl">History</h2>
           <ol className="mt-3 space-y-2 text-sm">

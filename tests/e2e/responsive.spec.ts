@@ -74,3 +74,31 @@ test("client portal and staff dashboard fit the screen", async ({ page }) => {
     expect(await overflow(page)).toBeLessThanOrEqual(1);
   }
 });
+
+test("the application progress timeline fits its panel, starts at its left edge, and no stage is cut off or overlapped", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("client@firstflight.test");
+  await page.getByLabel("Password").fill(PW);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL((u) => !/\/login$/.test(u.pathname));
+  await page.goto("/portal/applications");
+  await page.getByRole("link", { name: /FF-WA-\d{4}-0001/ }).first().click();
+  const box = page.locator('section[aria-label="Application progress"]').first();
+  await expect(box).toBeVisible();
+  const m = await box.evaluate((s) => {
+    const r = s.getBoundingClientRect(), pad = parseFloat(getComputedStyle(s).paddingLeft);
+    const items = [...s.querySelectorAll("ol li")].map((li) => li.getBoundingClientRect());
+    const out = [...s.querySelectorAll("*")].filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.left < r.left - 0.5 || q.right > r.right + 0.5); }).length;
+    let overlap = 0;
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) { const a = items[i], b = items[j]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlap++; }
+    const marker = s.querySelector("ol li > span.rounded-full")!.getBoundingClientRect();
+    const labels = [...s.querySelectorAll("ol li > span.font-semibold")].filter((e) => e.scrollWidth > e.clientWidth + 1).length; // cut-off text
+    return { out, overlap, labels, count: items.length, markerLeft: marker.left - r.left - s.clientLeft - pad };
+  });
+  expect(m.count).toBeGreaterThanOrEqual(6);
+  expect(m.out).toBe(0);
+  expect(m.overlap).toBe(0);
+  expect(m.labels).toBe(0);
+  expect(Math.abs(m.markerLeft)).toBeLessThan(1);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});

@@ -2,7 +2,7 @@
 // Consultant (and admin) case work on one application. Every action re-checks access on the server,
 // writes the change and its activity record in one transaction, then notifies and emails after it commits.
 import { stageBlock } from "@/lib/schedule";
-import { closedWhy } from "@/lib/app-status";
+import { checkChange, closedWhy, describe, type Change } from "@/lib/app-status";
 import { resolveNotices } from "@/lib/notices";
 import { factsFor } from "@/lib/progress";
 import { activateDue } from "@/lib/fee-plan";
@@ -76,49 +76,62 @@ export async function requestDocument(_: CaseState, fd: FormData): Promise<CaseS
   return { ok: `Requested "${docLabel}". The client has been notified.` };
 }
 
-const STATUSES = ["ACTIVE", "COMPLETED", "NOT_ELIGIBLE", "UNSUCCESSFUL", "WITHDRAWN"] as const;
-
-/** Move the application to another stage and/or close it, with an optional message to the client. */
+/**
+ * Changes the application's one current stage and/or status, with an optional message to the client.
+ * Allowed changes are decided by checkChange() (lib/app-status) against the row locked inside the transaction,
+ * so two people changing it at once can't leave it in a mixed state; the database also refuses a Completed stage
+ * without the Completed status (and the reverse). Every change is added to the history; nothing is overwritten there.
+ */
 export async function updateProgress(_: CaseState, fd: FormData): Promise<CaseState> {
   const { user, app } = await loadCase(str(fd, "applicationId", 64));
   if (!app) return { error: "You can't work on this application." };
-  const stage = str(fd, "stage", 40) as (typeof STAGES)[number];
-  const status = str(fd, "status", 40) as (typeof STATUSES)[number];
-  const message = str(fd, "message", 2000);
-  if (!STAGES.includes(stage) || !STATUSES.includes(status)) return { error: "Choose a stage and a status." };
-  // Suspended by a refund request: no stage or status change until the request's initial review is decided.
-  if (app.status === "ON_HOLD") return { error: closedWhy(app.status) };
-  if (app.closedReason === "REFUND_ACCEPTED") return { error: "A refund was accepted on this application, so the rest of its process is permanently closed." };
-  const finalStage = status === "COMPLETED" ? "COMPLETED" : stage;
-  if (finalStage === app.stage && status === app.status) return { error: "Nothing changed." };
-  // Visa workflow: stages move through the visa steps (documents, form, payment, appointment, embassy, decision).
-  // Here a consultant may only close the application (not eligible, withdrawn) with a message.
-  if (app.visaStage && (stage !== app.stage || status === "COMPLETED" || status === "UNSUCCESSFUL" || app.status !== "ACTIVE")) return { error: "This visa application follows the visa workflow: use the Visa processing panel to move it on. Here you can only close it as not eligible or withdrawn." };
-  if (status !== "ACTIVE" && status !== "COMPLETED" && message.length < 5) return { error: "Explain the decision to the client in the message box." };
-  const what = status === "ACTIVE" ? `moved to ${STAGE_LABEL[finalStage]}` : `marked ${label(status).toLowerCase()}`;
-  const blocked = await db.transaction(async (tx) => {
-    // Stage locks: re-check payments and the contract inside the transaction, with the application row locked.
-    const [locked] = await tx.select({ status: s.applications.status }).from(s.applications).where(eq(s.applications.id, app.id)).for("update");
-    if (locked.status === "ON_HOLD") return closedWhy(locked.status);
-    const forward = status === "COMPLETED" || STAGES.indexOf(finalStage) > STAGES.indexOf(app.stage as (typeof STAGES)[number]);
-    if (forward) { const why = stageBlock(finalStage, status === "COMPLETED", (await factsFor(tx, app.id)).gate); if (why) return why; }
-    // The completion date starts the refund and reapplication waiting periods; only completing (or reopening) changes it.
-    const completing = status === "COMPLETED" && app.status !== "COMPLETED", reopening = app.status === "COMPLETED" && status !== "COMPLETED";
-    await tx.update(s.applications).set({ stage: finalStage, status, ...(completing ? { completedAt: new Date() } : reopening ? { completedAt: null } : {}) }).where(eq(s.applications.id, app.id));
+  const want = { stage: str(fd, "stage", 40), status: str(fd, "status", 40) };
+  const message = str(fd, "message", 2000), reason = str(fd, "reason", 500);
+  const seen = { stage: str(fd, "fromStage", 40), status: str(fd, "fromStatus", 40) }; // what the form showed
+  // A refund hold explains itself better than "someone else changed it".
+  const stale = (cur: { stage: string; status: string }) => cur.status === "ON_HOLD" ? { error: closedWhy("ON_HOLD") } : (seen.stage && seen.stage !== cur.stage) || (seen.status && seen.status !== cur.status)
+    ? { error: `Someone else changed this application while you were editing: it is now ${label(cur.status).toLowerCase()} at ${STAGE_LABEL[cur.stage]}. Reload the page and try again.` } : null;
+  const was = stale(app); if (was) return was;
+  const pre = checkChange({ ...app, visaFlow: !!app.visaStage }, want, user, reason);
+  if ("error" in pre) return pre;
+  const out = await db.transaction(async (tx): Promise<{ error: string } | { change: Change }> => {
+    const [cur] = await tx.select({ stage: s.applications.stage, status: s.applications.status, closedReason: s.applications.closedReason, visaStage: s.applications.visaStage, completedAt: s.applications.completedAt })
+      .from(s.applications).where(eq(s.applications.id, app.id)).for("update");
+    const moved = stale(cur); if (moved) return moved;
+    const c = checkChange({ ...cur, visaFlow: !!cur.visaStage }, want, user, reason);
+    if ("error" in c) return c;
+    // Visa workflow: stages move through the visa steps (documents, form, payment, appointment, embassy, decision).
+    // Here the application can only be closed (not eligible, withdrawn), resumed, or (administrator) corrected.
+    if (cur.visaStage && !["STOP", "RESUME", "CORRECT_STOP"].includes(c.kind)) return { error: "This visa application follows the visa workflow: use the Visa processing panel to move it on. Here you can only close it as not eligible or withdrawn, or resume it." };
+    if (cur.visaStage && c.kind === "STOP" && c.status === "UNSUCCESSFUL") return { error: "An unsuccessful visa application is recorded from the visa decision, in the Visa processing panel." };
+    if (c.kind === "STOP" && message.length < 5) return { error: "Explain the decision to the client in the message box." };
+    // Stage locks: re-check payments and the contract for a forward move or completion.
+    const forward = c.kind === "COMPLETE" || (c.kind === "MOVE" && STAGES.indexOf(c.stage as (typeof STAGES)[number]) > STAGES.indexOf(cur.stage as (typeof STAGES)[number]));
+    if (forward) { const why = stageBlock(c.stage, c.kind === "COMPLETE", (await factsFor(tx, app.id)).gate); if (why) return { error: why }; }
+    // The completion date starts the refund and reapplication waiting periods: set on completing, cleared when an
+    // administrator reopens or corrects a completion (the old date stays in the history).
+    const completedAt = c.kind === "COMPLETE" ? new Date() : c.kind === "REOPEN" || c.kind === "CORRECT_COMPLETED" ? null : cur.completedAt;
+    await tx.update(s.applications).set({ stage: c.stage as (typeof STAGES)[number], status: c.status as "ACTIVE", completedAt }).where(eq(s.applications.id, app.id));
+    // In the same transaction: the history entry, the client's message and notifications.
+    const what = describe(c);
     if (message) await tx.insert(s.applicationUpdates).values({ applicationId: app.id, authorId: user.id, body: message, visibility: "CLIENT" });
-    if (status !== "ACTIVE") await resolveNotices(tx, { kinds: ["AWAITING_ASSIGNMENT", "NEW_CLIENT_AVAILABLE"], applicationId: app.id }); // closed: nobody will be assigned
-    await logActivity(tx, { actorId: user.id, action: "application.progress", entityType: "application", entityId: app.id, applicationId: app.id,
-      summary: `${user.name} ${what}: ${app.reference}`, changes: { stage: [app.stage, finalStage], status: [app.status, status], ...(completing ? { completedAt: [null, new Date().toISOString()] } : reopening ? { completedAt: [app.completedAt?.toISOString() ?? null, null] } : {}) } });
+    if (c.status !== "ACTIVE") await resolveNotices(tx, { kinds: ["AWAITING_ASSIGNMENT", "NEW_CLIENT_AVAILABLE"], applicationId: app.id }); // closed: nobody will be assigned
+    const iso = (d: Date | null) => d?.toISOString() ?? null;
+    await logActivity(tx, { actorId: user.id, action: c.kind === "RESUME" ? "application.resumed" : c.kind === "REOPEN" ? "application.reopened" : c.kind.startsWith("CORRECT") ? "application.status_corrected" : "application.progress",
+      entityType: "application", entityId: app.id, applicationId: app.id,
+      summary: `${user.name} ${what}: ${app.reference}${reason ? ` (reason: ${reason})` : ""}`,
+      changes: { stage: [cur.stage, c.stage], status: [cur.status, c.status], ...(iso(cur.completedAt) !== iso(completedAt) ? { completedAt: [iso(cur.completedAt), iso(completedAt)] } : {}) } });
     await notify(tx, { userId: app.clientId, title: "Application updated", body: `${app.reference} ${what}.`, link: clientLink(app.id) });
-    // Completing the service earns the consultant who served the client one commission (pending verification).
-    // Commissions are earned when the client's initial payment is approved, not on completion.
-    // A stage condition may now be met (instalment payable at this stage); invoice it, and only it.
-    await activateDue(tx, app.id, user.id);
-    if (finalStage === "INITIAL_PAYMENT" && app.stage !== "INITIAL_PAYMENT" && !planConfirmed(app.feePlan as FeePlan | null))
-      await notify(tx, { role: "FINANCE", title: "Instalment schedule to confirm", body: `${app.reference} reached ${STAGE_LABEL.INITIAL_PAYMENT}. Confirm the schedule to issue the first invoice.`, link: `/staff/applications/${app.id}#schedule` });
-    return null;
+    if (c.status === "ACTIVE") {
+      // A stage condition may now be met (instalment payable at this stage); invoice it, and only it.
+      await activateDue(tx, app.id, user.id);
+      if (c.stage === "INITIAL_PAYMENT" && cur.stage !== "INITIAL_PAYMENT" && !planConfirmed(app.feePlan as FeePlan | null))
+        await notify(tx, { role: "FINANCE", title: "Instalment schedule to confirm", body: `${app.reference} reached ${STAGE_LABEL.INITIAL_PAYMENT}. Confirm the schedule to issue the first invoice.`, link: `/staff/applications/${app.id}#schedule` });
+    }
+    return { change: c };
   });
-  if (blocked) return { error: blocked };
+  if ("error" in out) return out;
+  const what = describe(out.change);
   await emailUser(app.clientId, `Update on ${app.reference}`, `Your application ${app.reference} has been ${what}.${message ? `\n\nMessage from your consultant:\n${message}` : ""}`, clientLink(app.id));
   refresh(app.id);
   return { ok: `Application ${what}.` };

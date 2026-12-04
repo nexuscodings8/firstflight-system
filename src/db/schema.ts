@@ -2,7 +2,7 @@
 // Each record has a unique id; links between departments are real foreign keys.
 import { relations, sql } from "drizzle-orm";
 import {
-  boolean, datetime, decimal, index, int, json, longtext, mysqlEnum, mysqlTable, uniqueIndex, varchar,
+  boolean, check, datetime, decimal, index, int, json, longtext, mysqlEnum, mysqlTable, uniqueIndex, varchar,
 } from "drizzle-orm/mysql-core";
 
 // MariaDB keeps enum values on each column (PostgreSQL had named enum types). The values stay the same.
@@ -263,7 +263,11 @@ export const applications = mysqlTable("applications", {
   visaStage: longtext("visa_stage"),
   createdAt: created(),
   updatedAt: updated(),
-}, (t) => [index("applications_client_idx").on(t.clientId), index("applications_consultant_idx").on(t.consultantId), index("applications_status_stage_idx").on(t.status, t.stage)]);
+}, (t) => [index("applications_client_idx").on(t.clientId), index("applications_consultant_idx").on(t.consultantId), index("applications_status_stage_idx").on(t.status, t.stage),
+  // One current outcome: the Completed stage only with the Completed status (never with active, on hold or stopped),
+  // and a completion date only while completed. Earlier states live in the activity history.
+  check("applications_completed_stage_status", sql`(${t.stage} = 'COMPLETED') = (${t.status} = 'COMPLETED')`),
+  check("applications_completed_date", sql`(${t.status} = 'COMPLETED') = (${t.completedAt} IS NOT NULL)`)]);
 
 export const checklistItems = mysqlTable("checklist_items", {
   id: id(),

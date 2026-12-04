@@ -258,7 +258,7 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     const k2 = await as(browser, "consultant2@firstflight.test");
     await k2.page.goto(staffPath);
     await expect(k2.page.getByTestId("closed-banner")).toBeVisible();
-    await expect(k2.page.getByLabel("Status")).toHaveValue("WITHDRAWN");
+    await expect(k2.page.getByTestId("progress-current")).toContainText("Withdrawn"); // one current status; no form to change it
 
     // Signed form + supporting document.
     await row.getByLabel("Name on the account").fill(who.name);
