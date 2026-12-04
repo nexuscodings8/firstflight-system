@@ -9,6 +9,7 @@ import { requireUser, type CurrentUser } from "@/lib/auth";
 import { STAGE_LABEL, SERVICE_LABEL, date, dateTime, label, money } from "@/lib/format";
 import { balanceOf, currentMonth, fromCents, monthRange, nowMs, toCents } from "@/lib/finance";
 import { Kpi, KpiRow } from "@/components/shell/app-shell";
+import { PendingWork } from "@/components/pending-work";
 import { Empty } from "@/components/cards";
 import { markNotificationsRead } from "./actions";
 
@@ -92,13 +93,14 @@ export default async function Overview() {
     return (
       <div className="grid gap-5">
         <H1>Welcome, {first}</H1>
-        <Emp n={user.employeeNumber} />
+      <Emp n={user.employeeNumber} />
         <KpiRow>
           <Kpi label="My active applications" value={apps.length} icon="file" href="/staff/applications" />
           <Kpi label="Eligibility queue" value={apps.filter((a) => a.stage === "ELIGIBILITY_REVIEW").length} icon="checkcircle" tone={1} href="/staff/applications?stage=ELIGIBILITY_REVIEW" />
           <Kpi label="Documents to check" value={apps.reduce((x, a) => x + a.checklist.filter((c) => c.state === "UPLOADED").length, 0)} icon="doc" tone={2} href="/staff/applications?check=1" />
           <Kpi label="New enquiries" value={enq} icon="msg" tone={3} href="/staff/enquiries?show=new" />
         </KpiRow>
+        <PendingWork user={user} />
         <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]"><Queue title="Needs your attention" rows={attention} empty="Nothing is waiting for you." more="/staff/applications" /><Notes user={user} /></div>
       </div>
     );
@@ -124,6 +126,7 @@ export default async function Overview() {
           <Kpi label="Outstanding" value={sumByCurrency(open, "due")} icon="receipt" tone={2} href="/staff/finance" />
           <Kpi label="Refunds to handle" value={refunds} icon="refund" tone={3} href="/staff/refunds" />
         </KpiRow>
+        <PendingWork user={user} />
         <div className="grid gap-5 xl:grid-cols-2">
           <CollectedByService />
           <section className="card p-5" aria-labelledby="due-h">
@@ -150,7 +153,7 @@ export default async function Overview() {
   return (
     <div className="grid gap-5">
       <H1>Welcome, {first}</H1>
-        <Emp n={user.employeeNumber} />
+      <Emp n={user.employeeNumber} />
       {emailOff && <p className="rounded-2xl border border-gold/60 bg-gold/15 p-4 text-sm">Email notifications are not connected yet, so clients and staff see notifications only inside the system. See <Link className="font-semibold text-brand underline" href="/staff/launch">Launch checks</Link>.</p>}
       <KpiRow>
         <Kpi label="Awaiting assignment" value={unassigned.length} icon="users" href="/staff/applications?unassigned=1" />
@@ -158,6 +161,7 @@ export default async function Overview() {
         <Kpi label="Outstanding" value={sumByCurrency(open, "due")} icon="receipt" tone={2} href="/staff/finance" />
         <Kpi label="New enquiries" value={enq} icon="msg" tone={3} href="/staff/enquiries?show=new" />
       </KpiRow>
+      <PendingWork user={user} />
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
         <Queue title="Awaiting a consultant" rows={unassigned.map((a) => ({ ...a, note: `Submitted ${date(a.createdAt)}` }))} empty="Every active application has a consultant." more="/staff/applications?unassigned=1" />
         <Notes user={user} />

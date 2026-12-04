@@ -50,7 +50,7 @@ export function Kpi({ label, value, icon, tone = 0, href }: { label: string; val
   const body = (
     <>
       <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${tones[tone % 4]}`}><Icon name={icon} className="size-[22px]" /></span>
-      <span className="flex min-w-0 flex-col"><span className="text-sm muted">{label}</span><b className="font-display text-[clamp(20px,2.4vw,30px)] [overflow-wrap:anywhere] sm:whitespace-nowrap font-extrabold leading-tight text-ink">{value}</b></span>
+      <span className="flex min-w-0 flex-col"><span className="text-sm muted">{label}</span><b className="font-display text-[clamp(20px,2.4vw,30px)] [overflow-wrap:break-word] font-extrabold leading-tight text-ink">{value}</b></span>
     </>
   );
   const cls = "flex flex-col items-start gap-2.5 sm:flex-row sm:items-center sm:gap-3.5 rounded-2xl border border-line bg-white px-[18px] py-4 shadow-[0_1px_2px_rgba(15,35,80,.05),0_6px_18px_rgba(15,35,80,.06)]";

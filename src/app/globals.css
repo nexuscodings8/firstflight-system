@@ -44,3 +44,7 @@
   .employee-card, .employee-card * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #content { padding: 0 !important; }
 }
+
+/* Portal pages: a grid item may shrink to its column. Without this a wide table (which scrolls inside its own
+   box) or a long word makes its grid column, and so the whole page, wider than the screen. */
+#content .grid > * { min-width: 0; }

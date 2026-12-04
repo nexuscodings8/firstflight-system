@@ -102,3 +102,46 @@ test("the application progress timeline fits its panel, starts at its left edge,
   expect(Math.abs(m.markerLeft)).toBeLessThan(1);
   expect(await overflow(page)).toBeLessThanOrEqual(1);
 });
+
+// Every page in every role's menu fits the screen: nothing spills sideways (wide tables scroll inside their box).
+for (const [email, login] of [["client@firstflight.test", "/login"], ["admin@firstflight.test", "/staff/login"], ["finance@firstflight.test", "/staff/login"], ["consultant@firstflight.test", "/staff/login"], ["content@firstflight.test", "/staff/login"]] as const) {
+  test(`every menu page fits the screen: ${email.split("@")[0]}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    // password.spec changes the content manager's password; whichever one is current works.
+    for (const pw of [PW, "NewPass-2026-ok"]) {
+      await page.goto(login);
+      await page.getByLabel("Email").fill(email);
+      await page.getByLabel("Password").fill(pw);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      if (await page.waitForURL((u) => !/\/login$/.test(u.pathname), { timeout: 8000 }).then(() => true, () => false)) break;
+    }
+    const links = await page.locator("#portal-menu a").evaluateAll((els) => els.map((e) => e.getAttribute("href")!));
+    expect(links.length).toBeGreaterThan(5);
+    const wide: string[] = [];
+    for (const href of links) {
+      await page.goto(href);
+      await expect(page.locator("h1").first()).toBeVisible();
+      if ((await overflow(page)) > 1) wide.push(href);
+    }
+    expect(wide, "pages wider than the screen").toEqual([]);
+  });
+}
+
+test("the application page is organised in sections with an 'On this page' bar", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("client@firstflight.test");
+  await page.getByLabel("Password").fill(PW);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL((u) => !/\/login$/.test(u.pathname));
+  await page.goto("/portal/applications");
+  await page.getByRole("link", { name: /FF-WA-\d{4}-0001/ }).first().click();
+  const jump = page.getByRole("navigation", { name: "On this page" });
+  for (const name of ["Overview", "Progress and next steps", "Documents", "Payments and invoices", "Contracts and agreements", "Appointments and updates"]) {
+    await expect(jump.getByRole("link", { name, exact: true })).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 2, name, exact: true })).toHaveCount(1);
+  }
+  await jump.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(page).toHaveURL(/#sec-documents$/);
+  await expect(page.getByRole("heading", { name: "Document checklist" })).toBeInViewport();
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});

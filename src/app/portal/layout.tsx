@@ -19,16 +19,16 @@ export default async function PortalLayout({ children }: { children: React.React
   return (
     <AppShell subtitle="Client portal" roleLabel="Client" name={user.name} home="/portal" items={[
       { href: "/portal", label: "Dashboard", icon: "grid" },
-      { href: "/portal/applications", label: "My applications", icon: "file" },
-      { href: "/portal/new", label: "New application", icon: "plus" },
-      { href: "/portal/payments", label: "Payments and balance", icon: "card" },
-      { href: "/portal/documents", label: "Document center", icon: "doc", count: missing },
-      { href: "/portal/notifications", label: "Notifications", icon: "bell", count: unread },
-      { href: "/portal/refunds", label: "Refund requests", icon: "refund", count: refundForms },
-      { href: "/portal/changes", label: "Service amendments", icon: "amend" },
-      { href: "/portal/enquiries", label: "My enquiries", icon: "msg" },
-      { href: "/portal/profile", label: "Profile and settings", icon: "user" },
-      { href: "/portal/support", label: "Contact support", icon: "phone" },
+      { group: "My applications", href: "/portal/applications", label: "My applications", icon: "file" },
+      { group: "My applications", href: "/portal/new", label: "New application", icon: "plus" },
+      { group: "My applications", href: "/portal/documents", label: "Document center", icon: "doc", count: missing },
+      { group: "Payments and requests", href: "/portal/payments", label: "Payments and balance", icon: "card" },
+      { group: "Payments and requests", href: "/portal/refunds", label: "Refund requests", icon: "refund", count: refundForms },
+      { group: "Payments and requests", href: "/portal/changes", label: "Service amendments", icon: "amend" },
+      { group: "Help and messages", href: "/portal/notifications", label: "Notifications", icon: "bell", count: unread },
+      { group: "Help and messages", href: "/portal/enquiries", label: "My enquiries", icon: "msg" },
+      { group: "Help and messages", href: "/portal/support", label: "Contact support", icon: "phone" },
+      { group: "Account", href: "/portal/profile", label: "Profile and settings", icon: "user" },
     ]}>{children}</AppShell>
   );
 }

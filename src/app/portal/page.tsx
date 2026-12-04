@@ -1,5 +1,6 @@
 import { stepFacts } from "@/lib/applications";
 import Link from "next/link";
+import { Icon } from "@/components/icons";
 import { SupportContacts } from "@/components/support-contacts";
 import { getSupport } from "@/lib/email-settings";
 import { desc } from "drizzle-orm";
@@ -50,6 +51,11 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
           })()}
           <section className="card p-6" aria-label="Application progress"><StageTracker stage={main.stage} status={main.status} /></section>
           {step && <section className="rounded-2xl border border-line border-l-4 border-l-gold bg-white p-5 shadow-sm"><h2 className="text-lg">Next step</h2><p className="mt-1">{step}</p></section>}
+          <nav aria-label="Quick actions" className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]" data-testid="quick-actions">
+            {([[`/portal/applications/${main.id}`, "Open my application", "file"], ["/portal/documents", "Upload documents", "upload"], ["/portal/payments", "Payments and balance", "card"], ["/portal/support", "Contact support", "phone"]] as const).map(([href, text, icon]) => (
+              <Link key={href} href={href} className="flex min-h-12 items-center gap-3 rounded-xl border border-line bg-white px-4 py-2 font-semibold text-ink transition hover:border-brand hover:text-brand"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand"><Icon name={icon} className="size-5" /></span>{text}</Link>
+            ))}
+          </nav>
           {apps.length > 1 && <p className="text-sm"><Link href="/portal/applications" className="font-semibold text-brand underline">See all {apps.length} applications</Link></p>}
         </>
       ) : (
