@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Icon } from "../icons";
 
 /** One menu link. `group` puts it under a heading; items without a group (the overview) come first. */
@@ -35,14 +35,14 @@ export function groupNav(items: NavItem[]) {
   return groups.sort((a, b) => (a.title === "" ? -1 : b.title === "" ? 1 : 0));
 }
 
-function Links({ items, active }: { items: NavItem[]; active?: string }) {
+function Links({ items, active, onPick }: { items: NavItem[]; active?: string; onPick: () => void }) {
   return (
     <ul className="grid gap-0.5">
       {items.map((it) => {
         const on = it.href === active;
         return (
           <li key={it.href}>
-            <Link href={it.href} aria-current={on ? "page" : undefined}
+            <Link href={it.href} aria-current={on ? "page" : undefined} onClick={onPick}
               className={`relative flex min-h-10 items-center gap-3 rounded-[10px] px-3 py-1.5 text-[15px] transition-colors ${on ? "bg-white/15 font-bold text-white before:absolute before:-left-3 before:top-2 before:bottom-2 before:w-1 before:rounded-r before:bg-gold" : "font-medium text-white/80 hover:bg-white/10 hover:text-white"}`}>
               <span className={on ? "text-gold" : "opacity-80"}><Icon name={it.icon} className="size-5" /></span>
               <span className="min-w-0 flex-1">{it.label}</span>
@@ -66,7 +66,6 @@ export function SideNav({ items, name, roleLabel }: { items: NavItem[]; name: st
   const current = items.find((i) => i.href === active);
   const waiting = items.reduce((n, i) => n + (i.count ?? 0), 0);
   const [open, setOpen] = useState(false);
-  useEffect(() => { setOpen(false); }, [path, query]);
   const initials = name.split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase();
   const groups = groupNav(items);
   return (
@@ -88,7 +87,7 @@ export function SideNav({ items, name, roleLabel }: { items: NavItem[]; name: st
         {groups.map((g) => (
           <div key={g.title || "main"} className="mt-3">
             {g.title && <p className="mb-1 px-3 text-[11px] font-bold uppercase tracking-[.14em] text-white/50">{g.title}</p>}
-            <Links items={g.items} active={active} />
+            <Links items={g.items} active={active} onPick={() => setOpen(false)} />
           </div>
         ))}
       </div>
