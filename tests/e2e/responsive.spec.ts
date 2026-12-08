@@ -60,6 +60,7 @@ test("the promotions banner fits the screen and shows one ad at a time", async (
 
 test("client portal and staff dashboard fit the screen", async ({ page }) => {
   for (const [email, home] of [["client@firstflight.test", /\/portal/], ["finance@firstflight.test", /\/staff/]] as const) {
+    await page.goto("about:blank"); // leave the portal page (its own idle check would redirect it)
     await page.context().clearCookies();
     await page.goto(email.startsWith("client") ? "/login" : "/staff/login");
     await page.getByLabel("Email").fill(email);

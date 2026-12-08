@@ -1,5 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
+import { IdleGuard } from "../idle-guard";
+import { IDLE_MS } from "@/lib/session";
 import { Suspense } from "react";
 import { logout } from "@/app/(auth)/actions";
 import { Icon } from "../icons";
@@ -39,6 +41,7 @@ export function AppShell({ subtitle, roleLabel, name, home, items, children, emp
         </div>
         <FlashHost />
         <LiveNotifications since={nowMs()} />
+        <IdleGuard idleMs={IDLE_MS} loginPath={home.startsWith("/staff") ? "/staff/login" : "/login"} />
       </div>
     </div>
   );

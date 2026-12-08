@@ -70,6 +70,9 @@ export const sessions = mysqlTable("sessions", {
   id: varchar("id", { length: 255 }).primaryKey(),
   userId: varchar("user_id", { length: 36 }).notNull().references(() => users.id, { onDelete: "cascade" }),
   expiresAt: datetime("expires_at", { mode: "date", fsp: 3 }).notNull(),
+  // Last sign of the person using the portal (page opened, click, typing…). After 10 minutes without one, the
+  // session ends. Background refreshes don't count.
+  lastSeenAt: datetime("last_seen_at", { mode: "date", fsp: 3 }).notNull().default(sql`CURRENT_TIMESTAMP(3)`),
   createdAt: created(),
 }, (t) => [index("sessions_user_idx").on(t.userId)]);
 

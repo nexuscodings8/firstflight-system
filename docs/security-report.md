@@ -84,3 +84,19 @@ See the chat instructions. In order of importance:
 5. In DirectAdmin, turn on **Force SSL with https redirect** for firstflightltd.com.
 6. **Schedule database backups**, and keep a copy off the server.
 7. **Check Launch checks → Security → "Visitor addresses detected"** after deploying.
+
+## Session timeout (added 8 December 2026)
+- **10 minutes without activity:** the person is signed out, in both portals.
+  - **Activity** means a page opened, a click, typing, touch, scrolling or mouse movement, in any of their open tabs. Background refreshes (live notifications) don't count.
+  - **Warning:** one minute before, a dialog says *Are you still there?*, with *Stay signed in* and *Sign out now*.
+  - **Sign-out:** at 10 minutes the session ends on the server and the person lands on the sign-in page with an explanation. After signing in, they return to the page they were on.
+  - **Server enforcement:** the page reports activity at most once a minute (`POST /api/session`, column `sessions.last_seen_at`, migration `0005`). The server refuses any session not seen for 10 minutes, so a closed, sleeping or offline page can't keep a session alive.
+  - **Configuration:** `SESSION_IDLE_MINUTES` changes the limit (default 10).
+- **Closing the browser:** the sign-in cookie has no expiry date, so the browser deletes it when it closes, and reopening the system needs a new sign-in.
+  - Caveat: browsers set to "continue where you left off" may restore that cookie. The 10-minute rule still ends such a session once it has been idle.
+- **Tests** (`session-timeout.spec.ts`):
+  - the cookie has no expiry;
+  - the warning appears at 9 minutes, and "Stay signed in" restarts the count;
+  - sign-out at 10 minutes, with the server session removed and a return to the same page after signing in again;
+  - activity is reported to the server;
+  - the server refuses a session idle for more than 10 minutes, including staff.

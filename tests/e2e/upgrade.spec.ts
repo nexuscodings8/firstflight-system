@@ -77,6 +77,7 @@ test.describe.serial("client management upgrade", () => {
     await expect(page.getByText(/Your price is locked in/)).toBeVisible();
     await expect(page.getByText(/INV-\d{4}/)).toHaveCount(0);
     // The activation link works only once.
+    await page.goto("about:blank"); // leave the portal page (its own idle check would redirect it)
     await page.context().clearCookies();
     await page.goto(new URL(activation).pathname + new URL(activation).search);
     await expect(page.getByText(/no longer valid|expired|already been used/i)).toBeVisible();

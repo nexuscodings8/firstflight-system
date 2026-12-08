@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { IdleGuard } from "@/components/idle-guard";
+import { IDLE_MS } from "@/lib/session";
 import { isStaff } from "@/lib/permissions";
 import { PasswordForm } from "@/components/password-form";
 import { logout } from "@/app/(auth)/actions";
@@ -11,6 +13,7 @@ export default async function ChangePasswordPage() {
   const back = isStaff(user.role) ? "/staff" : "/portal";
   return (
     <div className="bg-mist py-10">
+      <IdleGuard idleMs={IDLE_MS} loginPath={isStaff(user.role) ? "/staff/login" : "/login"} />
       <div className="wrap max-w-md">
         {user.mustChangePassword
           ? <p role="status" className="rounded-2xl bg-gold/20 p-4 text-sm font-medium">You signed in with a temporary password. Choose your own password to continue.</p>

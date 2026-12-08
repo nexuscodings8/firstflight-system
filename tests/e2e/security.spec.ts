@@ -53,6 +53,7 @@ test.describe.serial("security", () => {
 
   test("after sign-in, 'next' can't send people to another site", async ({ page }) => {
     for (const next of ["//evil.example/x", "/\t/evil.example", "/\\evil.example", "https://evil.example"]) {
+      await page.goto("about:blank"); // leave the portal page (its own idle check would redirect it)
       await page.context().clearCookies();
       await signIn(page, evil.email, evil.password, `/login?next=${encodeURIComponent(next)}`);
       await page.waitForURL((u) => !/\/login$/.test(u.pathname));
@@ -62,6 +63,7 @@ test.describe.serial("security", () => {
   });
 
   test("password guessing is paused per account, whichever address the guesses come from", async ({ page }) => {
+    await page.goto("about:blank"); // leave the portal page (its own idle check would redirect it)
     await page.context().clearCookies();
     for (let i = 0; i < 20; i++) {
       // Each attempt claims a different visitor address; the per-account limit still counts them all.
@@ -78,6 +80,7 @@ test.describe.serial("security", () => {
   });
 
   test("a client can't open another client's application, documents, invoices or receipts", async ({ page }) => {
+    await page.goto("about:blank"); // leave the portal page (its own idle check would redirect it)
     await page.context().clearCookies();
     await signIn(page, "client@firstflight.test", PW);
     await page.waitForURL(/\/portal/);
@@ -106,6 +109,7 @@ test.describe.serial("security", () => {
   });
 
   test("a new password must meet the same rules when changing it", async ({ page }) => {
+    await page.goto("about:blank"); // leave the portal page (its own idle check would redirect it)
     await page.context().clearCookies();
     const pw = "Changer-Test-2026";
     await page.goto("/register");
