@@ -1,4 +1,5 @@
 "use server";
+import { passwordProblem } from "@/lib/password";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
@@ -13,9 +14,9 @@ export async function changePassword(_: PasswordState, fd: FormData): Promise<Pa
   const current = String(fd.get("current") ?? "");
   const next = String(fd.get("new") ?? "");
   const confirm = String(fd.get("confirm") ?? "");
-  if (next.length < 10) return { error: "Use at least 10 characters for the new password." };
-  if (next.length > 200) return { error: "That password is too long." };
-  if (next !== confirm) return { error: "The two new passwords don't match." };
+  // The same rules as registration, activation and password reset.
+  const weak = passwordProblem(next, confirm, me.email);
+  if (weak) return { error: weak };
   if (next === current) return { error: "Choose a password different from the current one." };
   const u = await db.query.users.findFirst({ where: eq(s.users.id, me.id), columns: { passwordHash: true } });
   if (!u || !(await bcrypt.compare(current, u.passwordHash))) return { error: "Your current password is incorrect." };

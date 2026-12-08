@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { createEnquiry } from "@/lib/enquiries";
 import { countryName } from "@/lib/locations";
-import { clientIp, hit } from "@/lib/rate-limit";
+import { hitIp } from "@/lib/rate-limit";
 
 export type FlightState = { error?: string } | undefined;
 const ISO = z.string().regex(/^[A-Z]{2}$/, "Choose a country");
@@ -34,7 +34,7 @@ export async function submitFlight(_: FlightState, fd: FormData): Promise<Flight
   if (d.trip === "RETURN" && (!d.returnDate || d.returnDate < d.departDate)) return { error: "Choose a return date on or after the travel date." };
   if (d.fromCountry === d.toCountry && d.fromCity.toLowerCase() === d.toCity.toLowerCase()) return { error: "Departure and destination are the same." };
   if (d.infants > d.adults) return { error: "Each infant must travel with an adult." };
-  if (!hit(`enquiry:${await clientIp()}`, 8, 3_600_000).ok) return { error: "You've sent several requests in the last hour. Please call or WhatsApp us instead." };
+  if (!(await hitIp("enquiry", 8, 3_600_000)).ok) return { error: "You've sent several requests in the last hour. Please call or WhatsApp us instead." };
   const from = `${d.fromCity}, ${countryName(d.fromCountry)}`, to = `${d.toCity}, ${countryName(d.toCountry)}`;
   const pax = [`${d.adults} adult${d.adults === 1 ? "" : "s"}`, d.children ? `${d.children} child${d.children === 1 ? "" : "ren"}` : "", d.infants ? `${d.infants} infant${d.infants === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
   const message = `Flight request: ${from} → ${to}, ${d.trip === "RETURN" ? `return ${d.departDate} to ${d.returnDate}` : `one way on ${d.departDate}`}, ${pax}, ${CLASS[d.travelClass]}.${d.notes ? `\n\n${d.notes}` : ""}`;

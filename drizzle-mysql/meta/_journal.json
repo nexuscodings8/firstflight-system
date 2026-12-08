@@ -29,6 +29,13 @@
       "when": 1796380336836,
       "tag": "0003_one_current_status",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796735755553,
+      "tag": "0004_rate_limits",
+      "breakpoints": true
     }
   ]
 }

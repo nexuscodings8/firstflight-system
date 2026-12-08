@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { and, eq, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { demoLoginBlocked } from "./demo-accounts";
 
 export const SESSION_COOKIE = "ff_session";
 const SESSION_DAYS = 14;
@@ -34,7 +35,10 @@ export async function readSessionUser() {
     .where(and(eq(schema.sessions.id, hash(token)), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
   const user = rows[0];
-  return user && user.active ? user : null;
+  if (!user || !user.active) return null;
+  // A demo account signed in before demo accounts were switched off on the live site is signed out too.
+  if (user.email.endsWith("@firstflight.test") && (await demoLoginBlocked(user.email))) return null;
+  return user;
 }
 
 export async function destroySession() {

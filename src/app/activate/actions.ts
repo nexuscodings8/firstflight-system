@@ -1,4 +1,5 @@
 "use server";
+import { hitIp } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -41,6 +42,7 @@ export async function activateAccount(_: ActState, fd: FormData): Promise<ActSta
 export async function requestActivationLink(_: ActState, fd: FormData): Promise<ActState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase().slice(0, 200);
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter your email address." };
+  if (!(await hitIp("activation", 5, 15 * 60_000)).ok) return { error: "Too many requests. Try again in 15 minutes." };
   const done = { ok: "If this email belongs to a FIRST FLIGHT account that isn't active yet, a new activation link is on its way. Check your inbox (and spam folder)." };
   const u = await db.query.users.findFirst({ where: eq(s.users.email, email) });
   if (!u || !u.active || u.activatedAt || (u.role !== "CLIENT" && !u.mustChangePassword)) return done;

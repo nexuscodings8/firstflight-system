@@ -806,6 +806,14 @@ export const notifications = mysqlTable("notifications", {
   createdAt: created(),
 }, (t) => [index("notifications_user_idx").on(t.userId, t.readAt), index("notifications_role_idx").on(t.role, t.readAt)]);
 
+// Attempt counters for sign-in, password reset, registration and public forms (keys are SHA-256 fingerprints, so
+// no email or address is stored here). Kept in the database so every server process and restart shares them.
+export const rateLimits = mysqlTable("rate_limits", {
+  key: varchar("k", { length: 64 }).primaryKey(),
+  count: int("n").notNull(),
+  resetAt: datetime("reset_at", { mode: "date", fsp: 3 }).notNull(),
+}, (t) => [index("rate_limits_reset_idx").on(t.resetAt)]);
+
 // Every email the system tries to send. SKIPPED means email is not connected yet (no RESEND_API_KEY).
 // SENT = accepted by the mail server (the system can't see into the recipient's inbox); SENDING = in progress.
 export const emailStatus = enumType(["SENT", "FAILED", "SKIPPED", "SENDING"]);

@@ -3,7 +3,8 @@ import { fromC, STATUS_LABEL } from "@/lib/commission-calc";
 import { commissionReport } from "@/lib/commission-report";
 
 const valid = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-const cell = (v: string | number) => { const t = String(v); if (/^-?\d+(\.\d+)?$/.test(t)) return t; return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"` : t; };
+// Numbers stay numbers; any text a spreadsheet could run as a formula (=, +, -, @, tab, return) gets a leading '.
+const cell = (v: string | number) => { const t = String(v); if (/^-?\d+(\.\d+)?$/.test(t)) return t; return /[",\n\r]/.test(t) || /^[=+\-@\t\r]/.test(t) ? `"${t.replace(/"/g, '""').replace(/^([=+\-@\t\r])/, "'$1")}"` : t; };
 
 // The commission report as CSV (Finance and administrators only).
 export async function GET(req: Request) {

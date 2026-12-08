@@ -3,10 +3,22 @@
 # it was built from exactly the code on this server. Then restart the app (Setup Node.js App → Restart).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-URL="https://github.com/nexuscodings8/firstflight-system/releases/download/hosting-build/next-build.tar.gz"
+REPO="nexuscodings8/firstflight-system"
+URL="https://github.com/$REPO/releases/download/hosting-build/next-build.tar.gz"
+# If the repository is private, a read-only GitHub token saved in ~/.ff-github-token (mode 600) is used.
+TOKEN_FILE="$HOME/.ff-github-token"
 HERE=$(git rev-parse HEAD)
 echo "Code on this server: ${HERE:0:7}"
-curl -fsSL -o /tmp/ff-next-build.tgz "$URL"
+umask 077
+if [ -s "$TOKEN_FILE" ]; then
+  TOKEN=$(tr -d '[:space:]' < "$TOKEN_FILE")
+  ASSET=$(curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases/tags/hosting-build" \
+    | grep -o '"url": *"https://api.github.com/repos/[^"]*/releases/assets/[0-9]*"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
+  [ -n "$ASSET" ] || { echo "Couldn't find the build on GitHub with the saved token."; exit 1; }
+  curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" -o /tmp/ff-next-build.tgz "$ASSET"
+else
+  curl -fsSL -o /tmp/ff-next-build.tgz "$URL"
+fi
 rm -rf .next.new && mkdir .next.new
 tar -xzf /tmp/ff-next-build.tgz -C .next.new
 rm -f /tmp/ff-next-build.tgz

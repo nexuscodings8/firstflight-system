@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { createEnquiry } from "@/lib/enquiries";
-import { clientIp, hit } from "@/lib/rate-limit";
+import { hitIp } from "@/lib/rate-limit";
 
 export type HandoffState = { ok?: string; error?: string } | undefined;
 const Schema = z.object({
@@ -16,7 +16,7 @@ const Schema = z.object({
 export async function assistantHandoff(_: HandoffState, fd: FormData): Promise<HandoffState> {
   const p = Schema.safeParse({ name: fd.get("name"), email: fd.get("email"), phone: String(fd.get("phone") ?? "") || undefined, message: fd.get("message") });
   if (!p.success) return { error: p.error.issues[0].message };
-  if (!hit(`enquiry:${await clientIp()}`, 8, 3_600_000).ok) return { error: "You've sent several messages in the last hour. Please call or WhatsApp us instead." };
+  if (!(await hitIp("enquiry", 8, 3_600_000)).ok) return { error: "You've sent several messages in the last hour. Please call or WhatsApp us instead." };
   const transcript = String(fd.get("transcript") ?? "").slice(0, 4000);
   const page = String(fd.get("page") ?? "").slice(0, 200);
   const ref = await createEnquiry({ type: "GENERAL", ...p.data }, { source: "assistant", page, transcript }, await getCurrentUser(), "the website assistant");

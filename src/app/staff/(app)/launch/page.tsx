@@ -8,6 +8,8 @@ import { siteUrl } from "@/lib/email";
 import { nowMs } from "@/lib/finance";
 import { dateTime } from "@/lib/format";
 import { storageMode, storageSelfTest } from "@/lib/storage";
+import { clientIp } from "@/lib/rate-limit";
+import { isLiveSite } from "@/lib/demo-accounts";
 import { STALE_AFTER_DAYS } from "@/lib/visa-match";
 
 export const metadata = { title: "Launch checks" };
@@ -20,6 +22,7 @@ export default async function LaunchChecks() {
   await requireUser(["ADMIN"], "/staff/launch");
   const env = process.env;
   const stale = new Date(nowMs() - STALE_AFTER_DAYS * 86_400_000);
+  const ip = await clientIp();
   const [realAdmins, demoActive, jobs, programs, visaCurrent, visaOverdue, contacts, lastEmail, storageError] = await Promise.all([
     n(db.select({ n: count() }).from(s.users).where(and(eq(s.users.role, "ADMIN"), eq(s.users.active, true), notLike(s.users.email, "%@firstflight.test"), eq(s.users.mustChangePassword, false)))),
     n(db.select({ n: count() }).from(s.users).where(and(eq(s.users.active, true), like(s.users.email, "%@firstflight.test")))),
@@ -33,6 +36,7 @@ export default async function LaunchChecks() {
   ]);
   const office = await getOffice();
   const templates = await Promise.all(SERVICES.map((sv) => currentTemplate(sv)));
+  const demoBlocked = isLiveSite() && process.env.ALLOW_DEMO_ACCOUNTS !== "true" && realAdmins > 0;
   const sample = templates.filter((t) => t.body.includes("[SAMPLE TEXT"));
   const url = siteUrl();
   const upload = env.UPLOAD_DIR || "./storage/uploads";
@@ -40,10 +44,16 @@ export default async function LaunchChecks() {
 
   const checks: Check[] = [
     { area: "Accounts", name: "A real administrator account", state: realAdmins ? "pass" : "fail", detail: realAdmins ? `${realAdmins} administrator account(s) with a real email address and a personal password.` : "Only the demo administrator exists.", fix: "Add FIRST FLIGHT's administrator under Users. After they choose their password, sign in as them.", href: "/staff/users" },
-    { area: "Accounts", name: "Demo accounts switched off", state: demoActive ? "fail" : "pass", detail: demoActive ? `${demoActive} @firstflight.test demo account(s) can still sign in, all with the shared demo password.` : "No demo account can sign in.", fix: "Deactivate every account ending in @firstflight.test under Users.", href: "/staff/users?role=CLIENT" },
+    { area: "Accounts", name: "Demo accounts switched off", state: !demoActive ? "pass" : demoBlocked ? "warn" : "fail", detail: !demoActive ? "No demo account can sign in." : demoBlocked ? `${demoActive} @firstflight.test demo account(s) are still active but blocked from signing in on the live site. Deactivate them to tidy up.` : `${demoActive} @firstflight.test demo account(s) can still sign in, all with the shared demo password.`, fix: "Deactivate every account ending in @firstflight.test under Users.", href: "/staff/users?role=CLIENT" },
     { area: "Setup", name: "Sample-data notice removed", state: env.NEXT_PUBLIC_SAMPLE_DATA === "true" ? "fail" : "pass", detail: env.NEXT_PUBLIC_SAMPLE_DATA === "true" ? "The website footer says the content is sample data." : "No sample-data notice.", fix: "On Render, delete NEXT_PUBLIC_SAMPLE_DATA, then redeploy." },
     { area: "Setup", name: "Automatic sample data off", state: env.SEED_ON_EMPTY === "true" ? "warn" : "pass", detail: env.SEED_ON_EMPTY === "true" ? "If the database were ever empty, a deploy would fill it with sample data and demo accounts." : "Deploys never add sample data.", fix: "On Render, delete SEED_ON_EMPTY and SEED_PASSWORD." },
     { area: "Setup", name: "Secure public address", state: url.startsWith("https://") ? "pass" : "fail", detail: url, fix: "Set APP_URL to the site's https:// address (for example your own domain once it is connected)." },
+    { area: "Security", name: "Visitor addresses detected", state: ip ? "pass" : "warn",
+      detail: ip ? `The web server passes each visitor's address (yours: ${ip}), so limits on sign-ups, reset requests and enquiry forms apply per visitor.` : "The web server doesn't pass visitors' addresses, so limits per visitor are off. Sign-in attempts are still limited per account.",
+      fix: "Ask the hosting provider to pass the visitor address to the Node.js app in the X-Forwarded-For header." },
+    { area: "Security", name: "Demo accounts blocked on the live site", state: !isLiveSite() || process.env.ALLOW_DEMO_ACCOUNTS === "true" ? "warn" : realAdmins ? "pass" : "warn",
+      detail: !isLiveSite() ? "This isn't the live site (APP_URL is not an https address), so demo accounts can sign in." : process.env.ALLOW_DEMO_ACCOUNTS === "true" ? "ALLOW_DEMO_ACCOUNTS=true lets demo accounts sign in." : realAdmins ? "@firstflight.test demo accounts can't sign in, whatever their password." : "Demo accounts still work because no real administrator account exists yet.",
+      fix: "Create an administrator account with your own email, sign in with it and set its password; demo accounts are then blocked automatically." },
     { area: "Email", name: "Email notifications connected", state: emailOn ? (lastEmail?.status === "FAILED" ? "fail" : "pass") : "warn", detail: !emailOn ? "Not connected: people only see notifications inside the system." : lastEmail ? `Last email ${lastEmail.status === "SENT" ? "sent" : lastEmail.status.toLowerCase()} ${dateTime(lastEmail.createdAt)}${lastEmail.error ? `: ${lastEmail.error}` : ""}.` : "Connected; nothing sent yet.", fix: "Create a mailbox such as no-reply@your-domain on the hosting, then set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and EMAIL_FROM (or RESEND_API_KEY and EMAIL_FROM for Resend) and restart." },
     ...(["FINANCE", "ADMIN"] as const).map((d) => {
       const x = departmentSender(d), box = d === "FINANCE" ? "finance@firstflightltd.com" : "admin@firstflightltd.com";

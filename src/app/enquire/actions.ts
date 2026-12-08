@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { createEnquiry } from "@/lib/enquiries";
-import { clientIp, hit } from "@/lib/rate-limit";
+import { hitIp } from "@/lib/rate-limit";
 
 export type EnqState = { error?: string } | undefined;
 const TYPES = ["PROGRAM_GUIDANCE", "VISA_CONSULTATION", "JOB_QUESTION", "GENERAL"] as const;
@@ -21,8 +21,7 @@ export async function submitEnquiry(_: EnqState, fd: FormData): Promise<EnqState
   let context: unknown = null;
   try { context = JSON.parse(String(fd.get("context") || "null")); } catch { context = null; }
   const user = await getCurrentUser();
-  const ip = await clientIp();
-  if (!hit(`enquiry:${ip}`, 8, 3_600_000).ok) return { error: "You've sent several enquiries in the last hour. Please call or WhatsApp us instead." };
+  if (!(await hitIp("enquiry", 8, 3_600_000)).ok) return { error: "You've sent several enquiries in the last hour. Please call or WhatsApp us instead." };
   const ref = await createEnquiry({ ...p.data, phone: p.data.phone }, context, user);
   redirect(`/enquire/thanks?ref=${ref}`);
 }

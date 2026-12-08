@@ -1,5 +1,6 @@
 "use server";
-import { blocked, clientIp, hit } from "@/lib/rate-limit";
+import { blocked, clear, clientIp, hit, hitIp } from "@/lib/rate-limit";
+import { demoLoginBlocked } from "@/lib/demo-accounts";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -30,6 +31,8 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   const p = RegisterSchema.safeParse(raw);
   const fields = { name: raw.name, email: raw.email, phone: raw.phone };
   if (!p.success) return { error: p.error.issues[0].message, fields };
+  // At most 5 new accounts per address per hour: stops automated sign-ups (and the welcome emails they'd trigger).
+  if (!(await hitIp("register", 5, 3_600_000)).ok) return { error: "Too many accounts were created from this connection recently. Try again in an hour, or contact FIRST FLIGHT.", fields };
   // Create Password and Confirm Password must match and be strong enough; only the bcrypt hash is stored.
   const weak = passwordProblem(p.data.password, String(fd.get("confirm") ?? ""), p.data.email);
   if (weak) return { error: weak, fields };
@@ -57,17 +60,27 @@ export async function staffLogin(_: FormState, fd: FormData): Promise<FormState>
 async function signIn(fd: FormData, portal: "CLIENT" | "STAFF"): Promise<FormState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const password = String(fd.get("password") ?? "");
-  // Slow down password guessing: 8 wrong attempts per account and address, then a 15-minute pause.
-  const key = `login:${await clientIp()}:${email}`;
-  if (blocked(key, 8)) return { error: "Too many wrong attempts. Wait 15 minutes, or reset your password.", fields: { email } };
+  // Slow down password guessing. Per account and address: 8 wrong attempts, then a 15-minute pause. Per account,
+  // from any address: 20 wrong attempts in 15 minutes (someone spreading guesses over many connections).
+  const key = `login:${(await clientIp()) ?? "unknown"}:${email}`, acct = `login-account:${email}`;
+  if ((await blocked(key, 8)) || (await blocked(acct, 20))) return { error: "Too many wrong attempts. Wait 15 minutes, or reset your password.", fields: { email } };
   const u = email ? await db.query.users.findFirst({ where: eq(s.users.email, email) }) : undefined;
   // Same message whether the email or the password is wrong.
   const ok = u ? await bcrypt.compare(password, u.passwordHash) : await bcrypt.compare(password, "$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva");
-  if (!u || !ok) { hit(key, 8, 15 * 60_000); return { error: "Email or password is incorrect.", fields: { email } }; }
+  if (!u || !ok) {
+    await hit(key, 8, 15 * 60_000);
+    const a = await hit(acct, 20, 15 * 60_000);
+    // Recorded once per window, for administrators: someone is guessing this account's password.
+    if (u && a.count === 20) await logActivity(db, { actorId: null, action: "security.login_throttled", entityType: "user", entityId: u.id, summary: `Sign-in to ${u.email} paused for 15 minutes after 20 wrong passwords (last from ${(await clientIp()) ?? "an unknown address"})` });
+    return { error: "Email or password is incorrect.", fields: { email } };
+  }
+  // Demo accounts (@firstflight.test, shared password) can't sign in on the live site once a real administrator exists.
+  if (await demoLoginBlocked(u.email)) return { error: "Demo accounts are switched off on the live site. Sign in with your own account.", fields: { email } };
   if (!u.active) return { error: "This account is deactivated. Contact FIRST FLIGHT.", fields: { email } };
   // Each portal signs in its own accounts only.
   if (portal === "CLIENT" && isStaff(u.role)) return { error: "This is the client portal. Staff and administrators sign in on the Staff portal.", fields: { email }, staffPortal: true };
   if (portal === "STAFF" && !isStaff(u.role)) return { error: "This is the staff portal. Clients sign in on the client portal.", fields: { email }, clientPortal: true };
+  await clear(key);
   await createSession(u.id);
   await logActivity(db, { actorId: u.id, action: portal === "STAFF" ? "user.staff_login" : "user.login", entityType: "user", entityId: u.id, summary: `${u.name} signed in to the ${portal === "STAFF" ? "staff" : "client"} portal` });
   if (u.mustChangePassword) redirect("/account/password?required=1");
@@ -85,9 +98,9 @@ export async function requestPasswordReset(_: ResetState, fd: FormData): Promise
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
   const portal = fd.get("portal") === "staff" ? "STAFF" : "CLIENT";
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "Enter your email address." };
-  const key = `reset:${await clientIp()}`;
-  if (blocked(key, 5)) return { error: "Too many requests. Try again in 15 minutes." };
-  hit(key, 5, 15 * 60_000);
+  if (!(await hitIp("reset", 5, 15 * 60_000)).ok) return { error: "Too many requests. Try again in 15 minutes." };
+  // And at most 3 reset emails per account per hour, from anywhere.
+  if (!(await hit(`reset-account:${email}`, 3, 3_600_000)).ok) return { ok: "If an account exists for this email, we've sent a link to reset the password. It works for 1 hour." };
   const u = await db.query.users.findFirst({ where: eq(s.users.email, email) });
   if (u && u.active && (portal === "STAFF") === isStaff(u.role)) {
     const token = await createResetToken(u.id);
