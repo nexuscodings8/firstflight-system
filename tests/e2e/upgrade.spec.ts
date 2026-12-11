@@ -1,6 +1,7 @@
 import path from "node:path";
 import { loginPath, notLogin } from "./portal";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { claimFromAvailable } from "./claim";
 
 // Client management upgrade: consultant-created accounts, assignment requests, service permissions, payment
 // verification, stage locks, contracts, appointments, PDFs, amendments, messaging and public fees.
@@ -47,7 +48,7 @@ test.describe.serial("client management upgrade", () => {
     await k.page.getByLabel("Phone (with country code)").fill(client.phone);
     await k.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await k.page.getByRole("button", { name: "Create client account" }).click();
-    await ok(k.page, /It's assigned to you/);
+    await ok(k.page, /It's in Available clients until a consultant takes it/);
     activation = (await k.page.getByTestId("activation-link").textContent())!.trim();
     expect(activation).toMatch(/\/activate\?token=/);
     // Only the link is shown: no password field and nothing that looks like a generated password.
@@ -62,6 +63,7 @@ test.describe.serial("client management upgrade", () => {
     await k.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await k.page.getByRole("button", { name: "Create client account" }).click();
     await alert(k.page, /already/);
+    await claimFromAvailable(k.page, client.email);
     await k.close();
   });
 

@@ -18,6 +18,7 @@ import { STAGES, STAGE_LABEL, type Stage } from "@/lib/format";
 import { fromCents, normaliseRef, parseAmount } from "@/lib/finance";
 import { isErr, storeUpload } from "@/lib/upload";
 import { needsOffer } from "@/lib/schedule";
+import { NO_REFERENCE_NOTE, freeReference, referenceTaken } from "@/lib/previous-records";
 import { SERVICE_LABEL } from "@/lib/format";
 
 export type ClientState = { ok?: string; error?: string; link?: string; applicationId?: string } | undefined;
@@ -74,9 +75,10 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     if (!hasService(me, sel.service)) return { error: `You're not authorised for ${SERVICE_LABEL[sel.service]}.` };
   }
   if (found && sel && (await activeApplication(found.id))) return { error: `${found.name} already has an application in progress. Open it instead of creating another.` };
-  // Who serves the client: the consultant registering them, or the consultant an admin picks (optional).
+  // A registered client starts unassigned, in Available clients, where any consultant holding the service (the one
+  // who registered them included) takes them with "Assign to myself". Only an administrator may assign at
+  // registration, by choosing the consultant.
   let assignTo: { id: string; name: string; self: boolean } | undefined;
-  if (sel && me.role === "CONSULTANT") assignTo = { id: me.id, name: me.name, self: true };
   if (sel && me.role === "ADMIN" && d.consultantId) {
     const k = await eligibleConsultant(d.consultantId, sel.service);
     if (!k) return { error: "That consultant doesn't hold this service." };
@@ -109,10 +111,12 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
       const cents = parseAmount(amt), paidAt = dateOf(fd.get(`payDate${i}`)), reference = normaliseRef(String(fd.get(`payRef${i}`) ?? "")), method = String(fd.get(`payMethod${i}`) ?? "");
       if (cents === null || cents <= 0) return { error: `Payment ${i + 1}: enter the amount paid.` };
       if (!paidAt || +paidAt > Date.now() + 86_400_000) return { error: `Payment ${i + 1}: enter the date it was paid.` };
-      if (reference.length < 3) return { error: `Payment ${i + 1}: enter its reference (receipt or transaction number) so Finance can check it.` };
+      // The receipt or transaction number is recorded when known; without one the payment gets a reference of its
+      // own (shown to Finance as having none), since old records don't always have it.
+      if (reference && reference.length < 3) return { error: `Payment ${i + 1}: the reference is too short. Leave it empty if there is none.` };
       if (!["CASH", "BANK_TRANSFER", "MOBILE_MONEY", "CARD"].includes(method)) return { error: `Payment ${i + 1}: choose how it was paid.` };
-      if (payments.some((x) => x.reference === reference)) return { error: `Payment ${i + 1}: that reference is entered twice.` };
-      const [dupe] = await db.select({ id: s.payments.id }).from(s.payments).where(eq(s.payments.reference, reference)).limit(1);
+      if (reference && payments.some((x) => x.reference === reference)) return { error: `Payment ${i + 1}: that reference is entered twice.` };
+      const dupe = reference ? await referenceTaken(reference) : false;
       if (dupe) return { error: `Payment ${i + 1}: reference ${reference} is already recorded in the system.` };
       const file = await storeUpload(fd.get(`payProof${i}`), { required: false, label: `the evidence for payment ${i + 1}`, imagesAndPdfOnly: true });
       if (isErr(file)) return { error: file.error };
@@ -122,12 +126,9 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     const contractFile = await up("contractFile", "the signed contract"); if (isErr(contractFile)) return { error: contractFile.error };
     const offerFile = await up("offerFile", "the offer letter"); if (isErr(offerFile)) return { error: offerFile.error };
     const visaFile = await up("visaFile", "the visa"); if (isErr(visaFile)) return { error: visaFile.error };
-    // The stage must agree with what was actually done.
-    if (at(stage) >= at("DOCUMENT_SIGNING") && !payments.length) return { error: `A client at ${STAGE_LABEL[stage]} has paid at least the first instalment. Record it under Previous payments, with its reference.` };
-    if (at(stage) >= at("PROCESSING") && !contractFile) return { error: `A client at ${STAGE_LABEL[stage]} has a signed contract. Upload the scan.` };
-    if (at(stage) >= at("VISA_PROCESSING") && needsOffer(sel.service) && !offerFile) return { error: `A client at ${STAGE_LABEL[stage]} has an offer letter. Upload it.` };
-    if (at(stage) >= at("FINAL_COLLECTION") && !visaFile) return { error: `A client at ${STAGE_LABEL[stage]} has a visa. Upload a copy.` };
-    // And nothing that can't exist yet at that stage (the form only offers what fits the stage).
+    // Documents and payment evidence from before the platform are optional: old records are often incomplete, and
+    // anything missing can be added later on the application ("Records from before the platform"). What can't exist
+    // yet at the stage is refused, so the records stay consistent with it.
     if (payments.length && at(stage) < at("INITIAL_PAYMENT")) return { error: `A client at ${STAGE_LABEL[stage]} hasn't paid yet. Remove the payment, or choose the stage they really reached.` };
     if (contractFile && at(stage) < at("PROCESSING")) return { error: `A client at ${STAGE_LABEL[stage]} hasn't signed the contract yet. Remove it, or choose the stage they really reached.` };
     if (offerFile && (at(stage) < at("VISA_PROCESSING") || !needsOffer(sel.service))) return { error: `A client at ${STAGE_LABEL[stage]} hasn't received an offer letter yet. Remove it, or choose the stage they really reached.` };
@@ -160,7 +161,7 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
       if (h.contract) await tx.insert(s.contracts).values({ applicationId: a.id, kind: "CONTRACT", method: "UPLOADED", title: "Service contract (signed before the platform)", signedAt: h.contract.signedAt, storageKey: h.contract.file.key, fileName: h.contract.file.name, mimeType: h.contract.file.mime, uploadedById: me.id });
       for (const pm of h.payments) {
         const [ev] = pm.file ? await tx.insert(s.caseFiles).values({ applicationId: a.id, kind: "PAYMENT_EVIDENCE", title: `Payment evidence ${pm.reference}`, historical: true, storageKey: pm.file.key, fileName: pm.file.name, mimeType: pm.file.mime, uploadedById: me.id }).returning({ id: s.caseFiles.id }) : [null];
-        await tx.insert(s.historicalPayments).values({ applicationId: a.id, amount: fromCents(pm.cents), currency: pm.currency, method: pm.method, reference: pm.reference, paidAt: pm.paidAt, evidenceFileId: ev?.id ?? null, createdById: me.id });
+        await tx.insert(s.historicalPayments).values({ applicationId: a.id, amount: fromCents(pm.cents), currency: pm.currency, method: pm.method, reference: pm.reference || await freeReference(tx, a.reference), paidAt: pm.paidAt, evidenceFileId: ev?.id ?? null, note: pm.reference ? null : NO_REFERENCE_NOTE, createdById: me.id });
       }
       // The stage is recorded as where the client already was, not as something done today.
       await logActivity(tx, { actorId: me.id, action: "application.imported", entityType: "application", entityId: a.id, applicationId: a.id,
@@ -184,7 +185,7 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     if ("link" in r) { link = r.link; mail = r.status === "SENT" ? ` The activation email was sent to ${d.email}.` : ` The activation email could NOT be sent (${r.status === "SKIPPED" ? "email isn't configured" : r.error}). Resend it from the client's page, or give the client the link below.`; }
   }
   for (const p2 of ["/staff/available", "/staff/assignments", "/staff/applications"]) revalidatePath(p2);
-  const who = assignTo ? (assignTo.self ? " It's assigned to you." : ` It's assigned to ${assignTo.name}.`) : sel ? " It's in Available clients until a consultant takes it." : "";
+  const who = assignTo ? ` It's assigned to ${assignTo.name}.` : sel ? ` It's in Available clients until a consultant takes it${me.role === "CONSULTANT" ? " (choose Assign to myself there to serve the client yourself)" : ""}.` : "";
   return { ok: `${found ? `Application added to ${found.name}'s existing account` : `Account created for ${d.name}`}.${sel ? ` The application is open${existingClient ? ` at ${STAGE_LABEL[history!.stage]}` : ""}.${who}` : ""}${existingClient && history?.payments.length ? " Finance validates the previous payments before they count." : ""}${mail}`, link, applicationId };
 }
 

@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { loginPath, notLogin } from "./portal";
+import { claimFromAvailable } from "./claim";
 import { sql } from "./db";
 
 // One current stage and status per application, the redesigned progress timeline, and the same answer in every portal.
@@ -44,6 +45,7 @@ test.describe.serial("one current stage and status", () => {
     appPath = new URL(k.page.url()).pathname;
     appId = appPath.split("/").pop()!;
     expect(await row(appId)).toMatchObject({ stage: "ELIGIBILITY_REVIEW", status: "ACTIVE" });
+    await claimFromAvailable(k.page, who.email);
     await k.close();
     const c = await (await browser.newContext()).newPage();
     await c.goto(new URL(activation).pathname + new URL(activation).search);

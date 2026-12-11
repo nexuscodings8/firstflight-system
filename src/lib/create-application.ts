@@ -31,7 +31,7 @@ export const consultantsFor = (service: string) =>
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export async function createApplication(opts: {
   client: { id: string; name: string }; sel: Selection; note: string | null; actor: { id: string; name: string }; via: "client" | "staff";
-  /** Assign this consultant straight away (a consultant registering a client serves them). */ assignTo?: { id: string; name: string; self: boolean };
+  /** Assign this consultant straight away (only an administrator does so at registration). */ assignTo?: { id: string; name: string; self: boolean };
   /** Extra work in the same transaction, e.g. recording an existing client's history. Throw to cancel everything. */ afterCreate?: (tx: Tx, app: typeof s.applications.$inferSelect) => Promise<void>;
 }) {
   const { client, sel, actor } = opts;

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { asc } from "drizzle-orm";
 import { assignableServices, availableWhere } from "@/lib/create-application";
 import { db, schema as s } from "@/db";
@@ -22,6 +23,7 @@ export default async function Available() {
   }) : [];
   return (
     <div className="grid gap-5">
+      <AutoRefresh seconds={20} />
       <div><h1 className="text-[clamp(26px,3vw,36px)]">Available clients</h1><p className="mt-1 max-w-2xl muted">Clients without a consultant, for the services you handle ({services.map((x) => SERVICE_LABEL[x]).join(", ") || "none yet"}). Choose <strong>Assign to myself</strong> to take one. Once assigned, the client stays yours until an administrator changes it.</p></div>
       {apps.map((a) => (
         <article key={a.id} className="card p-5" data-testid="available-client">

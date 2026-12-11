@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser } from "@playwright/test";
+import { claimFromAvailable } from "./claim";
 import { loginPath, notLogin } from "./portal";
 import { sql } from "./db";
 
@@ -47,7 +48,7 @@ test.describe.serial("existing client registration and portal activation", () =>
     expect(mail.body).toContain(appRef);
     expect(mail.body).toContain("MSc Data Science");
     expect(mail.body).toContain("Current stage: Eligibility review");
-    expect(mail.body).toContain("Your consultant: Yves Ndayisaba");
+    expect(mail.body).toContain("Your consultant: assigned shortly");
     expect(mail.body).toContain("/activate?token=[removed]"); // the stored copy never holds a usable link
     expect(mail.body).not.toContain(new URL(firstLink).searchParams.get("token")!);
     expect(mail.body).not.toMatch(/password: \S+/i); // no password in the email

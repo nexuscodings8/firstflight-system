@@ -1,6 +1,7 @@
 import path from "node:path";
 import { loginPath, notLogin } from "./portal";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { claimFromAvailable } from "./claim";
 
 // An existing client served manually before the platform: registered at their real stage with a past payment that
 // Finance validates, then a schedule where the 2nd and 3rd instalments are payable after the visa (the 3rd by loan).
@@ -48,17 +49,18 @@ test.describe.serial("existing client, visa-conditioned instalments and a third-
     await pay.getByLabel("Date paid").fill(daysAgo(60));
     await pay.getByLabel("Reference").fill(`OLD-${stamp}`);
     await pay.getByLabel("Evidence").setInputFiles(PDF);
-    // Processing means a signed contract exists: the form asks for it (no offer letter or visa yet at this stage).
-    await expect(k.page.getByTestId("stage-needs")).toHaveText("At this stage, upload at least the first payment and the signed contract.");
-    await expect(k.page.getByLabel(/^Signed contract/)).toHaveAttribute("required", "");
+    // Processing: the signed contract can be added (optional for clients served before the platform); no offer
+    // letter or visa yet at this stage.
+    await expect(k.page.getByTestId("stage-needs")).toContainText("At this stage you can add previous payments and the signed contract");
     await expect(k.page.getByLabel(/^Offer letter/)).toHaveCount(0);
     await k.page.getByLabel(/^Signed contract/).setInputFiles(PDF);
     await k.page.getByLabel("Date the contract was signed").fill(daysAgo(30));
     await k.page.getByLabel("Other application documents (you can choose several)").setInputFiles(PDF);
     await k.page.getByRole("button", { name: "Register existing client" }).click();
-    await ok(k.page, /open at Processing. It's assigned to you. Finance validates the previous payments/);
+    await ok(k.page, /open at Processing\. It's in Available clients until a consultant takes it .* Finance validates the previous payments/);
     activation = (await k.page.getByTestId("activation-link").textContent())!.trim();
-    await k.page.getByRole("link", { name: "Open the application" }).click();
+    const taken = await claimFromAvailable(k.page, who.email);
+    await k.page.goto(`/staff/applications/${taken.id}`);
     await k.page.waitForURL(/\/staff\/applications\//);
     appPath = new URL(k.page.url()).pathname;
     await expect(k.page.getByLabel("Stage", { exact: true })).toHaveValue("PROCESSING");

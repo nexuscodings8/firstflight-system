@@ -24,7 +24,7 @@ async function applicationLines(clientId: string, appId?: string | null) {
   return apps.map((a) => {
     const stage = a.status === "ACTIVE" ? (a.visaStage ? VISA_STAGE_LABEL[a.visaStage as VisaStage] : STAGE_LABEL[a.stage]) : label(a.status);
     const missing = a.checklist.filter((c) => c.mandatory && ["PENDING", "REQUESTED", "REJECTED"].includes(c.state)).length;
-    return `• ${(a.selection as { title?: string }).title ?? "Your application"} (reference ${a.reference})\n  Current stage: ${stage}${a.consultant ? `\n  Your consultant: ${a.consultant.name}` : ""}${missing ? `\n  Next step: upload ${missing} required document${missing === 1 ? "" : "s"} in the portal` : ""}`;
+    return `• ${(a.selection as { title?: string }).title ?? "Your application"} (reference ${a.reference})\n  Current stage: ${stage}${a.consultant ? `\n  Your consultant: ${a.consultant.name}` : "\n  Your consultant: assigned shortly (you will be notified)"}${missing ? `\n  Next step: upload ${missing} required document${missing === 1 ? "" : "s"} in the portal` : ""}`;
   });
 }
 

@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { claimFromAvailable } from "./claim";
 import { loginPath, notLogin } from "./portal";
 import { sql } from "./db";
 
@@ -52,11 +53,12 @@ test.describe.serial("registering a client from the staff portal", () => {
     await k.close();
   });
 
-  test("registered by a consultant: assigned to them, in their Applications and Clients", async ({ browser }) => {
+  test("registered by a consultant: in Available clients; once taken, in their Applications and Clients", async ({ browser }) => {
     const c = { name: `Consultant Client ${stamp}`, email: `kclient-${stamp}@example.test` };
     const k = await as(browser, "consultant@firstflight.test");
     await register(k.page, c.name, c.email, `+25072${String(stamp).slice(-7)}`);
     const ref = await refOf(c.email);
+    await claimFromAvailable(k.page, c.email);
     await k.page.goto(`/staff/applications?q=${ref}`);
     await expect(k.page.getByText(ref).first()).toBeVisible();
     await k.page.goto(`/staff/clients?q=${encodeURIComponent(c.email)}`);
@@ -102,23 +104,25 @@ test.describe.serial("registering a client from the staff portal", () => {
     const stage = p.getByLabel("Actual current stage");
     const shown = async () => ({
       contract: await p.getByLabel(/^Signed contract/).count(), offer: await p.getByLabel(/^Offer letter/).count(),
-      visa: await p.getByLabel(/^Visa \(required\)/).count(), payments: await p.getByTestId("previous-payment").count(),
+      visa: await p.getByLabel(/^Visa \(optional\)/).count(), payments: await p.getByTestId("previous-payment").count(),
     });
     await stage.selectOption("ELIGIBILITY_REVIEW");
-    await expect(p.getByTestId("stage-needs")).toContainText("Nothing is required at this stage");
+    await expect(p.getByTestId("stage-needs")).toContainText("The client hasn't paid, signed or received any document yet");
     expect(await shown()).toEqual({ contract: 0, offer: 0, visa: 0, payments: 0 });
     await stage.selectOption("INITIAL_PAYMENT");
     expect(await shown()).toEqual({ contract: 0, offer: 0, visa: 0, payments: 1 });
     await expect(p.getByLabel("Amount")).not.toHaveAttribute("required", "");
     await stage.selectOption("DOCUMENT_SIGNING");
-    await expect(p.getByTestId("stage-needs")).toHaveText("At this stage, upload at least the first payment.");
-    await expect(p.getByLabel("Amount")).toHaveAttribute("required", "");
+    await expect(p.getByTestId("stage-needs")).toContainText("At this stage you can add previous payments. Everything is optional");
+    // Clients served before the platform: nothing is mandatory, even where the stage implies it exists.
+    await expect(p.getByLabel("Amount")).not.toHaveAttribute("required", "");
     await stage.selectOption("PROCESSING");
     expect(await shown()).toEqual({ contract: 1, offer: 0, visa: 0, payments: 1 });
     await stage.selectOption("VISA_PROCESSING");
     expect(await shown()).toEqual({ contract: 1, offer: 1, visa: 0, payments: 1 });
     await stage.selectOption("FINAL_COLLECTION");
-    await expect(p.getByTestId("stage-needs")).toHaveText("At this stage, upload at least the first payment, the signed contract, the offer letter and the visa.");
+    await expect(p.getByTestId("stage-needs")).toContainText("At this stage you can add previous payments, the signed contract, the offer letter and the visa.");
+    for (const f of [/^Signed contract/, /^Offer letter/, /^Visa \(optional\)/]) await expect(p.getByLabel(f)).not.toHaveAttribute("required", "");
     // Visa processing services have no offer letter.
     const visa = await p.locator("#c-listing option[value^='visa:']").first().getAttribute("value");
     await p.getByLabel("Service being received").selectOption(visa!);
