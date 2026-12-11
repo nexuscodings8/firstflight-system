@@ -19,7 +19,8 @@
     "hosting-build": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && next build",
     "db:copy-from-postgres": "tsx --env-file-if-exists=.env scripts/pg-to-mariadb.ts",
     "hosting-update": "npm run db:ensure && npm run db:migrate && npm run db:ledger-sync && bash scripts/fetch-build.sh",
-    "email:test": "tsx --env-file-if-exists=.env scripts/email-test.ts"
+    "email:test": "tsx --env-file-if-exists=.env scripts/email-test.ts",
+    "db:clear-clients": "tsx --env-file-if-exists=.env scripts/clear-clients.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",

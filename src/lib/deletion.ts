@@ -106,8 +106,10 @@ export async function deleteApplication(applicationId: string, admin: Admin): Pr
   // Files to remove once the records are gone.
   const docs = await db.select({ k: s.documents.storageKey }).from(s.documents).where(eq(s.documents.applicationId, a.id));
   const cases = await db.select({ k: s.caseFiles.storageKey }).from(s.caseFiles).where(eq(s.caseFiles.applicationId, a.id));
-  const forms = await db.select({ t: s.visaFormResponses.templateKey, f: s.visaFormResponses.files }).from(s.visaFormResponses).where(and(eq(s.visaFormResponses.applicationId, a.id), isNotNull(s.visaFormResponses.id)));
-  const keys = [...docs.map((d) => d.k), ...cases.map((c) => c.k), ...forms.flatMap((f) => [f.t, ...Object.values(f.f ?? {}).map((x) => x.key)])];
+  // Only the client's own uploads: a visa form response points to the official form's template file, which is
+  // shared with the visa form itself and every other application, so it is never removed here.
+  const forms = await db.select({ f: s.visaFormResponses.files }).from(s.visaFormResponses).where(and(eq(s.visaFormResponses.applicationId, a.id), isNotNull(s.visaFormResponses.id)));
+  const keys = [...docs.map((d) => d.k), ...cases.map((c) => c.k), ...forms.flatMap((f) => Object.values(f.f ?? {}).map((x) => x.key))];
   try {
     await db.transaction(async (tx) => {
       await tx.delete(s.applications).where(eq(s.applications.id, a.id));

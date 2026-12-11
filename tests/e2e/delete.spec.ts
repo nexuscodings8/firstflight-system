@@ -137,12 +137,19 @@ test.describe.serial("administrators delete where necessary", () => {
     await row.getByRole("button", { name: "Delete permanently" }).click();
     await ok(a.page, "was permanently deleted. Its activity history is kept");
 
-    // An application with invoices explains why it can't be deleted, and offers no delete form.
-    const [withInv] = await sql<{ id: string }>("select distinct application_id id from invoices limit 1");
-    await a.page.goto(`/staff/applications/${withInv.id}`);
-    await a.page.getByTestId("delete-application").locator("summary").click();
-    await expect(a.page.getByTestId("delete-blocked")).toContainText(/can't be deleted because it has \d+ invoices?/);
-    await expect(a.page.getByTestId("delete-application").getByRole("button", { name: "Delete permanently" })).toHaveCount(0);
+    // An application with money attached (here an earlier payment) explains why it can't be deleted, and offers no
+    // delete form.
+    const [other] = await sql<{ id: string }>("select id from applications order by created_at limit 1");
+    const hp = `hp-${stamp}`;
+    await sql("insert into historical_payments (id, application_id, amount, currency, method, reference, paid_at, created_by_id) select $1, $2, 100, 'USD', 'CASH', $3, now(), id from users where role = 'ADMIN' limit 1", [hp, other.id, `OLD-${stamp}`]);
+    try {
+      await a.page.goto(`/staff/applications/${other.id}`);
+      await a.page.getByTestId("delete-application").locator("summary").click();
+      await expect(a.page.getByTestId("delete-blocked")).toContainText(/can't be deleted because it has 1 earlier payment/);
+      await expect(a.page.getByTestId("delete-application").getByRole("button", { name: "Delete permanently" })).toHaveCount(0);
+    } finally {
+      await sql("delete from historical_payments where id = $1", [hp]);
+    }
     await a.close();
   });
 
