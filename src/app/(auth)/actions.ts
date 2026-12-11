@@ -93,6 +93,8 @@ async function signIn(fd: FormData, portal: "CLIENT" | "STAFF"): Promise<FormSta
 /**
  * Forgot password (both portals): emails a one-hour reset link to the account's own address. The answer is the
  * same whether or not the email has an account, so nobody can probe which emails exist. Staff never see it.
+ * The link is sent whichever portal's page was used (a staff member on the client page, or the other way round,
+ * still gets it): after the reset the person is signed in to their own portal.
  */
 export async function requestPasswordReset(_: ResetState, fd: FormData): Promise<ResetState> {
   const email = String(fd.get("email") ?? "").trim().toLowerCase();
@@ -102,10 +104,11 @@ export async function requestPasswordReset(_: ResetState, fd: FormData): Promise
   // And at most 3 reset emails per account per hour, from anywhere.
   if (!(await hit(`reset-account:${email}`, 3, 3_600_000)).ok) return { ok: "If an account exists for this email, we've sent a link to reset the password. It works for 1 hour." };
   const u = await db.query.users.findFirst({ where: eq(s.users.email, email) });
-  if (u && u.active && (portal === "STAFF") === isStaff(u.role)) {
+  if (u && u.active) {
+    const staff = isStaff(u.role);
     const token = await createResetToken(u.id);
-    await sendEmail(u.email, "Reset your FIRST FLIGHT password", `Hello ${u.name},\n\nSomeone (hopefully you) asked to reset the password of your FIRST FLIGHT ${portal === "STAFF" ? "staff" : "client"} account. Open this link within 1 hour to choose a new password:\n${siteUrl()}/reset-password?token=${token}\n\nIf you didn't ask, ignore this email: your password stays the same.`);
-    await logActivity(db, { actorId: u.id, action: "user.password_reset_requested", entityType: "user", entityId: u.id, summary: `Password reset link requested for ${u.name}` });
+    const status = await sendEmail(u.email, "Reset your FIRST FLIGHT password", `Hello ${u.name},\n\nSomeone (hopefully you) asked to reset the password of your FIRST FLIGHT ${staff ? "staff" : "client"} account (${u.email}). Open this link within 1 hour to choose a new password:\n${siteUrl()}/reset-password?token=${token}\n\nAfter that you are signed in to the ${staff ? "staff portal" : "client portal"}. Next time, sign in at ${siteUrl()}${staff ? "/staff/login" : "/login"}.\n\nIf you didn't ask, ignore this email: your password stays the same.`);
+    await logActivity(db, { actorId: u.id, action: "user.password_reset_requested", entityType: "user", entityId: u.id, summary: `Password reset link requested for ${u.name}${(portal === "STAFF") !== staff ? ` (from the ${portal === "STAFF" ? "staff" : "client"} portal page)` : ""}: email ${status === "SENT" ? "sent" : status === "FAILED" ? "NOT sent, the mail server refused it (see Launch checks)" : "not sent, email isn't configured"}` });
   }
   return { ok: "If an account exists for this email, we've sent a link to reset the password. It works for 1 hour." };
 }
