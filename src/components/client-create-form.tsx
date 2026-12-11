@@ -15,6 +15,14 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
   const [existing, setExisting] = useState(existingDefault);
   const [stage, setStage] = useState("PROCESSING");
   const [pays, setPays] = useState(1);
+  // What can exist at the chosen stage (same rules as the server): nothing is asked for before it happens.
+  const at = (x: string) => STAGE_CHOICES.findIndex(([v]) => v === x);
+  const svc = listing.startsWith("job:") ? "WORK" : listing.startsWith("program:") ? "STUDY" : listing.startsWith("visa:") ? "VISA" : "";
+  const showPay = at(stage) >= at("INITIAL_PAYMENT"), needPay = at(stage) >= at("DOCUMENT_SIGNING");
+  const needContract = at(stage) >= at("PROCESSING");
+  const needOffer = (svc === "WORK" || svc === "STUDY") && at(stage) >= at("VISA_PROCESSING");
+  const needVisa = at(stage) >= at("FINAL_COLLECTION");
+  const needed = [needPay && "at least the first payment", needContract && "the signed contract", needOffer && "the offer letter", needVisa && "the visa"].filter(Boolean) as string[];
   const [copied, setCopied] = useState(false);
   if (state?.ok) return (
     <div className="grid gap-3" role="status">
@@ -79,27 +87,36 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
         <div><label className="label" htmlFor="c-reached">Date this stage was reached (if known)</label><input id="c-reached" name="stageReachedOn" type="date" className="input" /></div>
         <p className="text-xs muted self-end">It&apos;s recorded as where the client already was, not as a step done today.</p>
         <h2 className="text-lg sm:col-span-2">Documents from before the platform</h2>
-        <div><label className="label" htmlFor="c-ctr">Signed contract (scan)</label><input id="c-ctr" name="contractFile" type="file" accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
-        <div><label className="label" htmlFor="c-ctrd">Date the contract was signed</label><input id="c-ctrd" name="contractSignedOn" type="date" className="input" /></div>
-        <div><label className="label" htmlFor="c-off">Offer letter</label><input id="c-off" name="offerFile" type="file" accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
-        <div><label className="label" htmlFor="c-offd">Date on the offer letter</label><input id="c-offd" name="offerDate" type="date" className="input" /></div>
-        <div><label className="label" htmlFor="c-visa">Visa</label><input id="c-visa" name="visaFile" type="file" accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
-        <div><label className="label" htmlFor="c-visad">Date the visa was issued</label><input id="c-visad" name="visaDate" type="date" className="input" /></div>
+        <p className="text-sm sm:col-span-2" data-testid="stage-needs">{needed.length ? `At this stage, upload ${needed.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "Nothing is required at this stage: the client hasn't paid, signed or received any document yet. You can still add any application documents they gave you."}</p>
+        {needContract && <>
+          <div><label className="label" htmlFor="c-ctr">Signed contract (scan, required)</label><input id="c-ctr" name="contractFile" type="file" required accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
+          <div><label className="label" htmlFor="c-ctrd">Date the contract was signed</label><input id="c-ctrd" name="contractSignedOn" type="date" required className="input" /></div>
+        </>}
+        {needOffer && <>
+          <div><label className="label" htmlFor="c-off">Offer letter (required)</label><input id="c-off" name="offerFile" type="file" required accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
+          <div><label className="label" htmlFor="c-offd">Date on the offer letter</label><input id="c-offd" name="offerDate" type="date" className="input" /></div>
+        </>}
+        {needVisa && <>
+          <div><label className="label" htmlFor="c-visa">Visa (required)</label><input id="c-visa" name="visaFile" type="file" required accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
+          <div><label className="label" htmlFor="c-visad">Date the visa was issued</label><input id="c-visad" name="visaDate" type="date" className="input" /></div>
+        </>}
         <div className="sm:col-span-2"><label className="label" htmlFor="c-docs">Other application documents (you can choose several)</label><input id="c-docs" name="otherDocs" type="file" multiple accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
-        <h2 className="text-lg sm:col-span-2">Previous payments</h2>
+        {showPay && <>
+        <h2 className="text-lg sm:col-span-2">Previous payments{needPay ? "" : " (if any)"}</h2>
         <p className="text-sm muted sm:col-span-2">Only payments you can support with a record. Finance validates each one before it counts; nothing is invoiced twice.</p>
         <div><label className="label" htmlFor="c-cur">Currency</label><select id="c-cur" name="currency" className="input" defaultValue="USD">{["USD", "EUR", "RWF", "GBP", "CAD"].map((c) => <option key={c}>{c}</option>)}</select></div>
         <div />
         {Array.from({ length: pays }, (_, i) => (
           <fieldset key={i} className="grid gap-2 rounded-xl border border-line p-3 sm:col-span-2 sm:grid-cols-5" data-testid="previous-payment"><legend className="px-1 text-sm font-semibold">Payment {i + 1}</legend>
-            <div><label className="label" htmlFor={`pa${i}`}>Amount</label><input id={`pa${i}`} name={`payAmount${i}`} inputMode="decimal" className="input" /></div>
-            <div><label className="label" htmlFor={`pd${i}`}>Date paid</label><input id={`pd${i}`} name={`payDate${i}`} type="date" className="input" /></div>
-            <div><label className="label" htmlFor={`pr${i}`}>Reference</label><input id={`pr${i}`} name={`payRef${i}`} className="input" maxLength={80} /></div>
+            <div><label className="label" htmlFor={`pa${i}`}>Amount</label><input id={`pa${i}`} name={`payAmount${i}`} inputMode="decimal" className="input" required={needPay && i === 0} /></div>
+            <div><label className="label" htmlFor={`pd${i}`}>Date paid</label><input id={`pd${i}`} name={`payDate${i}`} type="date" className="input" required={needPay && i === 0} /></div>
+            <div><label className="label" htmlFor={`pr${i}`}>Reference</label><input id={`pr${i}`} name={`payRef${i}`} className="input" maxLength={80} required={needPay && i === 0} /></div>
             <div><label className="label" htmlFor={`pm${i}`}>Method</label><select id={`pm${i}`} name={`payMethod${i}`} className="input" defaultValue="MOBILE_MONEY"><option value="MOBILE_MONEY">Mobile money</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="CARD">Card</option></select></div>
             <div><label className="label" htmlFor={`pp${i}`}>Evidence</label><input id={`pp${i}`} name={`payProof${i}`} type="file" accept="application/pdf,image/jpeg,image/png" className={fileCls} /></div>
           </fieldset>
         ))}
         {pays < 3 && <button type="button" className="btn-ghost btn-sm justify-self-start" onClick={() => setPays(pays + 1)}>Add another payment</button>}
+        </>}
       </>}
       <div className="sm:col-span-2"><label className="label" htmlFor="c-note">Notes for the application (optional)</label><textarea id="c-note" name="note" rows={3} className="input" maxLength={2000} /></div>
       {state?.error && <p role="alert" className="font-medium text-red-700 sm:col-span-2">{state.error}</p>}

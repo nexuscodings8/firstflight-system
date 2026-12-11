@@ -48,10 +48,11 @@ test.describe.serial("existing client, visa-conditioned instalments and a third-
     await pay.getByLabel("Date paid").fill(daysAgo(60));
     await pay.getByLabel("Reference").fill(`OLD-${stamp}`);
     await pay.getByLabel("Evidence").setInputFiles(PDF);
-    // Processing means a signed contract exists: without it the registration is refused.
-    await k.page.getByRole("button", { name: "Register existing client" }).click();
-    await alert(k.page, "has a signed contract");
-    await k.page.getByLabel("Signed contract (scan)").setInputFiles(PDF);
+    // Processing means a signed contract exists: the form asks for it (no offer letter or visa yet at this stage).
+    await expect(k.page.getByTestId("stage-needs")).toHaveText("At this stage, upload at least the first payment and the signed contract.");
+    await expect(k.page.getByLabel(/^Signed contract/)).toHaveAttribute("required", "");
+    await expect(k.page.getByLabel(/^Offer letter/)).toHaveCount(0);
+    await k.page.getByLabel(/^Signed contract/).setInputFiles(PDF);
     await k.page.getByLabel("Date the contract was signed").fill(daysAgo(30));
     await k.page.getByLabel("Other application documents (you can choose several)").setInputFiles(PDF);
     await k.page.getByRole("button", { name: "Register existing client" }).click();

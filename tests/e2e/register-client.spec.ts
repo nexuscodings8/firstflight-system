@@ -93,4 +93,49 @@ test.describe.serial("registering a client from the staff portal", () => {
     expect(await refOf(c.email)).toMatch(/^FF-SA-/);
     await a.close();
   });
+
+  test("existing client: the documents asked for follow the stage", async ({ browser }) => {
+    const k = await as(browser, "consultant@firstflight.test");
+    const p = k.page;
+    await p.goto("/staff/clients/new?existing=1");
+    await p.getByLabel("Service being received").selectOption({ label: PROGRAM });
+    const stage = p.getByLabel("Actual current stage");
+    const shown = async () => ({
+      contract: await p.getByLabel(/^Signed contract/).count(), offer: await p.getByLabel(/^Offer letter/).count(),
+      visa: await p.getByLabel(/^Visa \(required\)/).count(), payments: await p.getByTestId("previous-payment").count(),
+    });
+    await stage.selectOption("ELIGIBILITY_REVIEW");
+    await expect(p.getByTestId("stage-needs")).toContainText("Nothing is required at this stage");
+    expect(await shown()).toEqual({ contract: 0, offer: 0, visa: 0, payments: 0 });
+    await stage.selectOption("INITIAL_PAYMENT");
+    expect(await shown()).toEqual({ contract: 0, offer: 0, visa: 0, payments: 1 });
+    await expect(p.getByLabel("Amount")).not.toHaveAttribute("required", "");
+    await stage.selectOption("DOCUMENT_SIGNING");
+    await expect(p.getByTestId("stage-needs")).toHaveText("At this stage, upload at least the first payment.");
+    await expect(p.getByLabel("Amount")).toHaveAttribute("required", "");
+    await stage.selectOption("PROCESSING");
+    expect(await shown()).toEqual({ contract: 1, offer: 0, visa: 0, payments: 1 });
+    await stage.selectOption("VISA_PROCESSING");
+    expect(await shown()).toEqual({ contract: 1, offer: 1, visa: 0, payments: 1 });
+    await stage.selectOption("FINAL_COLLECTION");
+    await expect(p.getByTestId("stage-needs")).toHaveText("At this stage, upload at least the first payment, the signed contract, the offer letter and the visa.");
+    // Visa processing services have no offer letter.
+    const visa = await p.locator("#c-listing option[value^='visa:']").first().getAttribute("value");
+    await p.getByLabel("Service being received").selectOption(visa!);
+    expect(await shown()).toEqual({ contract: 1, offer: 0, visa: 1, payments: 1 });
+
+    // A client at Eligibility review is registered with no documents at all.
+    const c = { name: `Early Client ${stamp}`, email: `early-${stamp}@example.test` };
+    await p.goto("/staff/clients/new?existing=1");
+    await p.getByLabel("Full name").fill(c.name);
+    await p.getByLabel("Email", { exact: true }).fill(c.email);
+    await p.getByLabel("Phone (with country code)").fill(`+25079${String(stamp).slice(-6)}9`);
+    await p.getByLabel("Service being received").selectOption({ label: PROGRAM });
+    const served = p.getByLabel("Consultant Who Served This Client");
+    await served.selectOption((await served.locator("option").nth(1).getAttribute("value"))!);
+    await p.getByLabel("Actual current stage").selectOption("ELIGIBILITY_REVIEW");
+    await p.getByRole("button", { name: "Register existing client" }).click();
+    await expect(p.getByRole("status").filter({ hasText: "open at Eligibility review" })).toBeVisible();
+    await k.close();
+  });
 });

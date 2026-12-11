@@ -176,10 +176,8 @@ test.describe.serial("commissions, client passwords, staff portal, employee numb
       await pay.getByLabel("Amount").fill("450");
       await pay.getByLabel("Date paid").fill(daysAgo(200));
       await pay.getByLabel("Reference").fill(`CMOLD-${i}-${stamp}`);
-      await k2.page.getByLabel("Signed contract (scan)").setInputFiles(PDF);
+      await k2.page.getByLabel(/^Signed contract/).setInputFiles(PDF);
       await k2.page.getByLabel("Date the contract was signed").fill(daysAgo(190));
-      await k2.page.getByLabel("Offer letter", { exact: true }).setInputFiles(PDF);
-      await k2.page.getByLabel("Visa", { exact: true }).setInputFiles(PDF);
       await k2.page.getByRole("button", { name: "Register existing client" }).click();
       await ok(k2.page, /open at Processing/);
     }

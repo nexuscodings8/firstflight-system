@@ -127,6 +127,11 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     if (at(stage) >= at("PROCESSING") && !contractFile) return { error: `A client at ${STAGE_LABEL[stage]} has a signed contract. Upload the scan.` };
     if (at(stage) >= at("VISA_PROCESSING") && needsOffer(sel.service) && !offerFile) return { error: `A client at ${STAGE_LABEL[stage]} has an offer letter. Upload it.` };
     if (at(stage) >= at("FINAL_COLLECTION") && !visaFile) return { error: `A client at ${STAGE_LABEL[stage]} has a visa. Upload a copy.` };
+    // And nothing that can't exist yet at that stage (the form only offers what fits the stage).
+    if (payments.length && at(stage) < at("INITIAL_PAYMENT")) return { error: `A client at ${STAGE_LABEL[stage]} hasn't paid yet. Remove the payment, or choose the stage they really reached.` };
+    if (contractFile && at(stage) < at("PROCESSING")) return { error: `A client at ${STAGE_LABEL[stage]} hasn't signed the contract yet. Remove it, or choose the stage they really reached.` };
+    if (offerFile && (at(stage) < at("VISA_PROCESSING") || !needsOffer(sel.service))) return { error: `A client at ${STAGE_LABEL[stage]} hasn't received an offer letter yet. Remove it, or choose the stage they really reached.` };
+    if (visaFile && at(stage) < at("FINAL_COLLECTION")) return { error: `A client at ${STAGE_LABEL[stage]} doesn't have a visa yet. Remove it, or choose the stage they really reached.` };
     const signedAt = dateOf(fd.get("contractSignedOn"));
     if (contractFile && !signedAt) return { error: "Enter the date the contract was signed." };
     const files: History["files"] = [];
