@@ -45,7 +45,7 @@ test.describe.serial("client management upgrade", () => {
     await k.page.getByLabel("Full name").fill(client.name);
     await k.page.getByLabel("Email", { exact: true }).fill(client.email);
     await k.page.getByLabel("Phone (with country code)").fill(client.phone);
-    await k.page.getByLabel("Open an application for (optional)").selectOption({ label: "MSc Data Science, University of Manitoba" });
+    await k.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await k.page.getByRole("button", { name: "Create client account" }).click();
     await ok(k.page, /It's assigned to you/);
     activation = (await k.page.getByTestId("activation-link").textContent())!.trim();
@@ -59,6 +59,7 @@ test.describe.serial("client management upgrade", () => {
     await k.page.getByLabel("Full name").fill(client.name);
     await k.page.getByLabel("Email", { exact: true }).fill(client.email);
     await k.page.getByLabel("Phone (with country code)").fill("+250780000999");
+    await k.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await k.page.getByRole("button", { name: "Create client account" }).click();
     await alert(k.page, /already/);
     await k.close();
@@ -105,7 +106,7 @@ test.describe.serial("client management upgrade", () => {
     await a.page.getByLabel("Full name").fill(other.name);
     await a.page.getByLabel("Email", { exact: true }).fill(other.email);
     await a.page.getByLabel("Phone (with country code)").fill(other.phone);
-    await a.page.getByLabel("Open an application for (optional)").selectOption({ label: "MSc Data Science, University of Manitoba" });
+    await a.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await a.page.getByRole("button", { name: "Create client account" }).click();
     await ok(a.page, /Available clients until a consultant takes it/);
     const k1 = await as(browser, "consultant@firstflight.test"), k2 = await as(browser, "consultant2@firstflight.test");

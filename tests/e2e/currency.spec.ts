@@ -43,7 +43,7 @@ test.describe.serial("multi-currency payments and RWF accounting", () => {
     await a.page.getByLabel("Full name").fill(who.name);
     await a.page.getByLabel("Email", { exact: true }).fill(who.email);
     await a.page.getByLabel("Phone (with country code)").fill(who.phone);
-    await a.page.getByLabel("Open an application for (optional)").selectOption({ label: "MSc Data Science, University of Manitoba" });
+    await a.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await a.page.getByRole("button", { name: "Create client account" }).click();
     const activation = (await a.page.getByTestId("activation-link").textContent())!.trim();
     await a.close();

@@ -34,7 +34,7 @@ async function createClient(browser: Browser, c: typeof who, listing: string) {
   await a.page.getByLabel("Full name").fill(c.name);
   await a.page.getByLabel("Email", { exact: true }).fill(c.email);
   await a.page.getByLabel("Phone (with country code)").fill(c.phone);
-  await a.page.getByLabel("Open an application for (optional)").selectOption({ label: listing });
+  await a.page.getByLabel("Service the client is applying for").selectOption({ label: listing });
   await a.page.getByRole("button", { name: "Create client account" }).click();
   const activation = (await a.page.getByTestId("activation-link").textContent())!.trim();
   await a.close();

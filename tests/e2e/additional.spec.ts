@@ -37,7 +37,7 @@ test.describe.serial("additional requirements: assignment, live notices, office 
     await a.page.getByLabel("Full name").fill(who.name);
     await a.page.getByLabel("Email", { exact: true }).fill(who.email);
     await a.page.getByLabel("Phone (with country code)").fill(who.phone);
-    await a.page.getByLabel("Open an application for (optional)").selectOption({ label: "MSc Data Science, University of Manitoba" });
+    await a.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await a.page.getByRole("button", { name: "Create client account" }).click();
     await ok(a.page, /Available clients until a consultant takes it/);
     activation = (await a.page.getByTestId("activation-link").textContent())!.trim();

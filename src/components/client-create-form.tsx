@@ -4,11 +4,12 @@ import { startTransition, useActionState, useState } from "react";
 import { createClientAccount } from "@/app/staff/(app)/clients/actions";
 
 type Opt = { value: string; label: string; service: string };
+export type Why = { noService: boolean; services: string[]; unpublished: number; closedOnly: boolean; canEditContent: boolean; isAdmin: boolean };
 
 const STAGE_CHOICES: [string, string][] = [["SUBMITTED", "Application submitted"], ["ELIGIBILITY_REVIEW", "Eligibility review"], ["INITIAL_PAYMENT", "Initial invoice issued"], ["DOCUMENT_SIGNING", "Payment approved, contract to sign"], ["PROCESSING", "Contract signed, processing"], ["GETTING_OFFER", "Getting offer"], ["VISA_PROCESSING", "Visa processing"], ["FINAL_COLLECTION", "Final collection"], ["COMPLETED", "Completed"]];
 const fileCls = "block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-mist file:px-3 file:py-2 file:font-semibold file:text-brand";
 
-export function ClientCreateForm({ listings, allListings, countries, consultants, servingConsultants, meId, existingDefault }: { listings: Opt[]; allListings: Opt[]; countries: { iso: string; name: string }[]; consultants: { id: string; name: string }[] | null; servingConsultants: { id: string; name: string; active: boolean; employeeNumber: string | null }[]; meId: string; existingDefault: boolean }) {
+export function ClientCreateForm({ listings, allListings, countries, consultants, servingConsultants, meId, existingDefault, why, prefill }: { listings: Opt[]; allListings: Opt[]; countries: { iso: string; name: string }[]; consultants: { id: string; name: string }[] | null; servingConsultants: { id: string; name: string; active: boolean; employeeNumber: string | null }[]; meId: string; existingDefault: boolean; why: Why; prefill?: { name: string; email: string; phone: string; add: boolean } }) {
   const [state, run, pending] = useActionState(createClientAccount, undefined);
   const [listing, setListing] = useState("");
   const [existing, setExisting] = useState(existingDefault);
@@ -36,14 +37,27 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
           <label className="flex items-center gap-2"><input type="radio" name="mode" value="existing" checked={existing} onChange={() => setExisting(true)} /> An existing client served manually before the platform</label>
         </div>
       </fieldset>
-      <div><label className="label" htmlFor="c-name">Full name</label><input id="c-name" name="name" className="input" required maxLength={120} autoComplete="off" /></div>
-      <div><label className="label" htmlFor="c-email">Email</label><input id="c-email" name="email" type="email" className="input" required autoComplete="off" /></div>
-      <div><label className="label" htmlFor="c-phone">Phone (with country code)</label><input id="c-phone" name="phone" type="tel" className="input" required placeholder="+250 7…" autoComplete="off" /></div>
-      <div><label className="label" htmlFor="c-listing">{existing ? "Service being received" : "Open an application for (optional)"}</label>
-        <select id="c-listing" name="listing" className="input" value={listing} onChange={(e) => setListing(e.target.value)} required={existing}>
-          <option value="">{existing ? "Choose…" : "No application yet"}</option>
+      <div><label className="label" htmlFor="c-name">Full name</label><input id="c-name" name="name" className="input" defaultValue={prefill?.name} required maxLength={120} autoComplete="off" /></div>
+      <div><label className="label" htmlFor="c-email">Email</label><input id="c-email" name="email" type="email" className="input" defaultValue={prefill?.email} required autoComplete="off" /></div>
+      <div><label className="label" htmlFor="c-phone">Phone (with country code)</label><input id="c-phone" name="phone" type="tel" className="input" defaultValue={prefill?.phone} required placeholder="+250 7…" autoComplete="off" /></div>
+      {(existing ? allListings : listings).length === 0 ? <div className="sm:col-span-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="alert" data-testid="no-services">
+        <p className="font-semibold">There is no service to register this client for yet.</p>
+        <p className="mt-1">{why.noService
+          ? "You haven't been given any service (Work Abroad, Study Abroad or Visa Processing) yet. An administrator gives services in Permissions."
+          : why.closedOnly
+            ? `Every ${why.services.join(", ")} listing is closed to new applications. Reopen one (availability Open or Closing soon), or register the client as an existing client if they were already being served.`
+            : why.unpublished
+              ? `There are ${why.unpublished} ${why.services.join(", ")} listing(s), but none is published. Publish the job, program or visa guidance the client is applying for.`
+              : `There are no ${why.services.join(", ")} listings yet. Add and publish the job, program or visa guidance the client is applying for.`}</p>
+        {why.noService ? <p className="mt-2">Ask the administrator to give you the service in Permissions.</p>
+          : why.canEditContent ? <p className="mt-2"><Link className="font-semibold underline" href="/staff/content">Open Content</Link></p>
+          : <p className="mt-2">Ask the administrator or the content manager to publish it.</p>}
+      </div> : <div><label className="label" htmlFor="c-listing">{existing ? "Service being received" : "Service the client is applying for"}</label>
+        <select id="c-listing" name="listing" className="input" value={listing} onChange={(e) => setListing(e.target.value)} required>
+          <option value="">Choose…</option>
           {["WORK", "STUDY", "VISA"].map((sv) => { const g = (existing ? allListings : listings).filter((l) => l.service === sv); return g.length ? <optgroup key={sv} label={sv === "WORK" ? "Work Abroad" : sv === "STUDY" ? "Study Abroad" : "Visa Processing"}>{g.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}</optgroup> : null; })}
-        </select></div>
+        </select>
+        <p className="mt-1 text-xs muted">The application opens straight away, so the client appears in the client and application lists.</p></div>}
       {isVisa && <>
         <div><label className="label" htmlFor="c-nat">Passport country</label><select id="c-nat" name="nat" className="input" defaultValue="RW">{countries.map((c) => <option key={c.iso} value={c.iso}>{c.name}</option>)}</select></div>
         <div><label className="label" htmlFor="c-res">Country of residence</label><select id="c-res" name="res" className="input" defaultValue="RW">{countries.map((c) => <option key={c.iso} value={c.iso}>{c.name}</option>)}</select></div>
@@ -57,7 +71,7 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
         <p className="mt-1 text-xs muted">They are credited with this client&apos;s commission when the service is completed. It isn&apos;t assumed to be the person registering the client.</p>
       </div>}
       {consultants && <div><label className="label" htmlFor="c-cons">Responsible consultant (optional)</label><select id="c-cons" name="consultantId" className="input" defaultValue=""><option value="">Leave in Available clients</option>{consultants.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
-      <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="linkExisting" className="mt-1" /> If this email already has a client account, add the application to that account (no duplicate account). They get an activation link if they haven&apos;t activated it yet, or an email about the new application if they have.</label>
+      <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" name="linkExisting" className="mt-1" defaultChecked={prefill?.add} /> If this email already has a client account, add the application to that account (no duplicate account). They get an activation link if they haven&apos;t activated it yet, or an email about the new application if they have.</label>
       {existing && <>
         <h2 className="text-lg sm:col-span-2">Where the client really is</h2>
         <div><label className="label" htmlFor="c-start">Service started on (if known)</label><input id="c-start" name="startedOn" type="date" className="input" /></div>
@@ -89,7 +103,7 @@ export function ClientCreateForm({ listings, allListings, countries, consultants
       </>}
       <div className="sm:col-span-2"><label className="label" htmlFor="c-note">Notes for the application (optional)</label><textarea id="c-note" name="note" rows={3} className="input" maxLength={2000} /></div>
       {state?.error && <p role="alert" className="font-medium text-red-700 sm:col-span-2">{state.error}</p>}
-      <div className="sm:col-span-2"><button className="btn-primary" disabled={pending}>{pending ? "Saving…" : existing ? "Register existing client" : "Create client account"}</button></div>
+      <div className="sm:col-span-2"><button className="btn-primary" disabled={pending || (existing ? allListings : listings).length === 0}>{pending ? "Saving…" : existing ? "Register existing client" : "Create client account"}</button></div>
     </form>
   );
 }

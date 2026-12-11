@@ -62,7 +62,9 @@ export async function createClientAccount(_: ClientState, fd: FormData): Promise
     const samePhone = (await db.select({ phone: s.users.phone }).from(s.users).where(eq(s.users.role, "CLIENT"))).some((u) => u.phone && digits(u.phone).endsWith(digits(d.phone).slice(-9)));
     if (samePhone) return { error: "A client with this phone number already exists. Check you are not creating a duplicate account." };
   }
-  if (existingClient && !d.listing) return { error: "Choose the service the existing client is receiving." };
+  // Staff always register a client for a service: the application opens with the account, so the client appears in
+  // the client and application lists (an account on its own would be visible nowhere).
+  if (!d.listing) return { error: existingClient ? "Choose the service the existing client is receiving." : "Choose the service the client is applying for." };
   // The service the application is for: "job:ID", "program:ID" or "visa:ID".
   let sel = null;
   if (d.listing) {

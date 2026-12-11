@@ -1,0 +1,96 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { loginPath, notLogin } from "./portal";
+import { sql } from "./db";
+
+// Staff always register a client for a service, so the application opens with the account and the client shows up
+// in the lists straight away. When there is nothing to choose, the form says why instead of an empty list.
+const PW = process.env.SEED_PASSWORD ?? "ChangeMe-2026!";
+const stamp = Date.now();
+const PROGRAM = "MSc Data Science, University of Manitoba";
+
+async function as(browser: Browser, email: string) {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await page.goto(loginPath(email));
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(PW);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(notLogin);
+  return { page, close: () => ctx.close() };
+}
+async function register(p: Page, name: string, email: string, phone: string) {
+  await p.goto("/staff/clients/new");
+  await p.getByLabel("Full name").fill(name);
+  await p.getByLabel("Email", { exact: true }).fill(email);
+  await p.getByLabel("Phone (with country code)").fill(phone);
+  await p.getByLabel("Service the client is applying for").selectOption({ label: PROGRAM });
+  await p.getByRole("button", { name: "Create client account" }).click();
+  await expect(p.getByRole("status").filter({ hasText: `Account created for ${name}` })).toBeVisible();
+}
+const refOf = async (email: string) => (await sql<{ reference: string }>("select a.reference from applications a join users u on u.id = a.client_id where u.email = $1", [email]))[0]?.reference;
+
+test.describe.serial("registering a client from the staff portal", () => {
+  test.beforeEach(async () => { await sql("delete from rate_limits"); });
+
+  test("registered by an administrator: in Available clients, Applications and Clients straight away", async ({ browser }) => {
+    const c = { name: `Office Walk-in ${stamp}`, email: `walkin-${stamp}@example.test` };
+    const a = await as(browser, "admin@firstflight.test");
+    await register(a.page, c.name, c.email, `+25078${String(stamp).slice(-7)}`);
+    const ref = await refOf(c.email);
+    expect(ref).toMatch(/^FF-SA-/);
+    await a.page.goto("/staff/applications?unassigned=1");
+    await expect(a.page.getByText(ref).first()).toBeVisible();
+    await a.page.goto("/staff/assignments");
+    await expect(a.page.getByText(ref).first()).toBeVisible();
+    await a.page.goto(`/staff/clients?q=${encodeURIComponent(c.email)}`);
+    await expect(a.page.getByRole("link", { name: ref })).toBeVisible();
+    await a.close();
+    // Consultants holding the service find the client in Available clients.
+    const k = await as(browser, "consultant@firstflight.test");
+    await k.page.goto("/staff/available");
+    await expect(k.page.getByText(c.name).first()).toBeVisible();
+    await k.close();
+  });
+
+  test("registered by a consultant: assigned to them, in their Applications and Clients", async ({ browser }) => {
+    const c = { name: `Consultant Client ${stamp}`, email: `kclient-${stamp}@example.test` };
+    const k = await as(browser, "consultant@firstflight.test");
+    await register(k.page, c.name, c.email, `+25072${String(stamp).slice(-7)}`);
+    const ref = await refOf(c.email);
+    await k.page.goto(`/staff/applications?q=${ref}`);
+    await expect(k.page.getByText(ref).first()).toBeVisible();
+    await k.page.goto(`/staff/clients?q=${encodeURIComponent(c.email)}`);
+    await expect(k.page.getByRole("link", { name: ref })).toBeVisible();
+    await k.close();
+  });
+
+  test("a consultant without any service sees why, and can't save an empty registration", async ({ browser }) => {
+    const [k2] = await sql<{ id: string }>("select id from users where email = 'consultant2@firstflight.test'");
+    const kept = await sql<{ service: string; granted_by_id: string | null }>("select service, granted_by_id from consultant_services where user_id = $1", [k2.id]);
+    await sql("delete from consultant_services where user_id = $1", [k2.id]);
+    try {
+      const k = await as(browser, "consultant2@firstflight.test");
+      await k.page.goto("/staff/clients/new");
+      await expect(k.page.getByTestId("no-services")).toContainText("You haven't been given any service");
+      await expect(k.page.getByRole("button", { name: "Create client account" })).toBeDisabled();
+      await k.close();
+    } finally {
+      for (const r of kept) await sql("insert into consultant_services (user_id, service, granted_by_id) values ($1, $2, $3)", [k2.id, r.service, r.granted_by_id]);
+    }
+  });
+
+  test("an account made earlier without an application gets one from the client list", async ({ browser }) => {
+    const c = { name: `No Application ${stamp}`, email: `noapp-${stamp}@example.test`, phone: `+25073${String(stamp).slice(-7)}` };
+    await sql("insert into users (id, name, email, phone, role, password_hash) values (uuid(), $1, $2, $3, 'CLIENT', 'x')", [c.name, c.email, c.phone]);
+    const a = await as(browser, "admin@firstflight.test");
+    await a.page.goto(`/staff/clients?q=${encodeURIComponent(c.email)}`);
+    await a.page.getByTestId("open-application").click();
+    await expect(a.page.getByLabel("Email", { exact: true })).toHaveValue(c.email);
+    await expect(a.page.getByLabel(/add the application to that account/)).toBeChecked();
+    await a.page.getByLabel("Service the client is applying for").selectOption({ label: PROGRAM });
+    await a.page.getByRole("button", { name: "Create client account" }).click();
+    await expect(a.page.getByRole("status").filter({ hasText: `Application added to ${c.name}'s existing account` })).toBeVisible();
+    expect(await refOf(c.email)).toMatch(/^FF-SA-/);
+    await a.close();
+  });
+});

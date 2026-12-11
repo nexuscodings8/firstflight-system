@@ -147,7 +147,7 @@ test.describe.serial("existing client registration and portal activation", () =>
     await a.page.getByLabel("Full name").fill(who.name);
     await a.page.getByLabel("Email", { exact: true }).fill(who.email);
     await a.page.getByLabel("Phone (with country code)").fill(who.phone);
-    await a.page.getByLabel("Open an application for (optional)").selectOption({ label: "MSc Data Science, University of Manitoba" });
+    await a.page.getByLabel("Service the client is applying for").selectOption({ label: "MSc Data Science, University of Manitoba" });
     await a.page.getByLabel(/If this email already has a client account/).check();
     await a.page.getByRole("button", { name: "Create client account" }).click();
     await expect(a.page.getByRole("status").filter({ hasText: /already has an active portal account/ }).first()).toBeVisible();
