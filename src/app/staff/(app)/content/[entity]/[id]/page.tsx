@@ -9,6 +9,7 @@ import { SERVICE_LABEL, date, dateTime } from "@/lib/format";
 import { STALE_AFTER_DAYS } from "@/lib/visa-match";
 import { nowMs } from "@/lib/finance";
 import { ActionForm } from "@/components/action-form";
+import { getCurrentUser } from "@/lib/auth";
 import { EntityForm } from "@/components/content/entity-form";
 import { StatusBadge } from "@/components/content/status-badge";
 import { addRequirement, changeRequirement, deleteEntity, reviewGuidance, setStatus } from "../../actions";
@@ -47,6 +48,7 @@ export default async function EditEntity({ params, searchParams }: { params: Pro
   const row = await getRow(e, id);
   if (!row) notFound();
   const sp = await searchParams;
+  const isAdmin = (await getCurrentUser())?.role === "ADMIN";
   const [options, url, reqs, history] = await Promise.all([
     fieldOptions(e),
     publicUrl(e, row),
@@ -77,6 +79,16 @@ export default async function EditEntity({ params, searchParams }: { params: Pro
             <details className="ml-auto">
               <summary className="cursor-pointer py-2 text-sm text-red-700">Delete draft</summary>
               <ActionForm action={deleteEntity} submit={`Delete "${title}" permanently`} className="mt-2 grid gap-1" buttonClass="btn-sm btn border border-red-300 bg-white text-red-700 hover:bg-red-50">{hidden}</ActionForm>
+            </details>
+          )}
+          {status !== "DRAFT" && isAdmin && (
+            <details className="ml-auto max-w-sm" data-testid="admin-delete-content">
+              <summary className="cursor-pointer py-2 text-sm text-red-700">Delete permanently (administrator)</summary>
+              <ActionForm action={deleteEntity} submit={`Delete "${title}" permanently`} className="mt-2 grid gap-2" buttonClass="btn-sm btn border border-red-300 bg-white text-red-700 hover:bg-red-50">
+                {hidden}
+                <p className="text-sm muted">This can&apos;t be undone. Archiving hides it from the website and keeps it; delete only if it should never have existed. If any listing or application uses it, the deletion is refused.</p>
+                <div><label className="label" htmlFor="del-confirm">Type “{title}” to confirm</label><input id="del-confirm" name="confirm" className="input" required autoComplete="off" /></div>
+              </ActionForm>
             </details>
           )}
         </section>

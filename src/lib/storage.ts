@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 // Where uploaded client documents are kept:
 //  - S3-compatible object storage (Cloudflare R2, AWS S3, Backblaze B2…) when S3_BUCKET is set: permanent,
@@ -72,6 +72,16 @@ export async function readStored(key: string): Promise<Buffer> {
   const full = path.join(/*turbopackIgnore: true*/ ROOT, key);
   if (!full.startsWith(ROOT + path.sep)) throw new Error("Invalid key");
   return readFile(full);
+}
+
+/** Removes a stored file (when the record that pointed to it was deleted). Unknown or missing keys are ignored. */
+export async function deleteStored(key: string) {
+  if (!/^\d{4}\/[a-f0-9]{32}\.(pdf|jpg|png|docx?)$/.test(key)) return;
+  try {
+    if (bucket()) { await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key })); return; }
+    const full = path.join(/*turbopackIgnore: true*/ ROOT, key);
+    if (full.startsWith(ROOT + path.sep)) await unlink(full);
+  } catch { /* already gone */ }
 }
 
 /** Writes and reads back a tiny test object; used by the launch checks. */

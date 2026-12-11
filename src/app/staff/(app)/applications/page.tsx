@@ -35,6 +35,7 @@ export default async function StaffApplications({ searchParams }: { searchParams
   return (
     <div className="grid gap-4">
       <h1 className="text-[clamp(26px,3vw,36px)]">{title}</h1>
+      {sp.deleted && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">Application {sp.deleted.slice(0, 40)} was permanently deleted.</p>}
       <form action="/staff/applications" className="flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-white p-3">
         {sp.check && <input type="hidden" name="check" value={sp.check} />}
         <div className="min-w-48 flex-1"><label className="label" htmlFor="q">Search reference or client</label><input id="q" name="q" defaultValue={q} className="input min-h-10 py-1.5" /></div>

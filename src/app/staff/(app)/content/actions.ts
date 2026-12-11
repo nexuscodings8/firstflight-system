@@ -118,12 +118,17 @@ export async function deleteEntity(_: ContentState, fd: FormData): Promise<Conte
   if (!entity) return { error: "Unknown content type." };
   const row = await getRow(entity, str(fd, "id", 64));
   if (!row) return { error: "This record no longer exists." };
-  if (entity.hasStatus && row.status !== "DRAFT") return { error: "Only drafts can be deleted. Archive it instead, so its history is kept." };
   const title = String(row[entity.titleField]);
+  // Content managers delete drafts only. Administrators may delete a published or archived record too, once they
+  // type its name, as long as nothing uses it (the database refuses otherwise).
+  if (entity.hasStatus && row.status !== "DRAFT") {
+    if (user.role !== "ADMIN") return { error: "Only drafts can be deleted. Archive it instead, so its history is kept." };
+    if (str(fd, "confirm", 300).trim().toLowerCase() !== title.trim().toLowerCase()) return { error: `Type the name exactly ("${title}") to confirm the permanent deletion.` };
+  }
   try {
     await db.transaction(async (tx) => {
       await tx.delete(tableOf(entity)).where(eq(cols(entity).id, row.id));
-      await logActivity(tx, { actorId: user.id, action: "content.deleted", entityType: entity.key, entityId: row.id, summary: `${user.name} deleted ${entity.singular} "${title}"` });
+      await logActivity(tx, { actorId: user.id, action: "content.deleted", entityType: entity.key, entityId: row.id, summary: `${user.name} deleted ${entity.singular} "${title}"${entity.hasStatus && row.status !== "DRAFT" ? ` (was ${String(row.status).toLowerCase()})` : ""}` });
     });
   } catch (e) {
     const msg = friendly(e, entity);

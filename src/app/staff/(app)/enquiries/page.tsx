@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { dateTime, label } from "@/lib/format";
 import { ActionForm } from "@/components/action-form";
 import { Empty } from "@/components/cards";
-import { assignEnquiry, closeEnquiry, reopenEnquiry } from "./actions";
+import { assignEnquiry, closeEnquiry, deleteEnquiry, reopenEnquiry } from "./actions";
 
 export const metadata = { title: "Enquiries" };
 
@@ -78,6 +78,15 @@ export default async function EnquiriesPage({ searchParams }: { searchParams: Pr
                 </details>
               )}
               {e.status === "CLOSED" && canAct && <ActionForm action={reopenEnquiry} submit="Reopen" className="grid" buttonClass="btn-ghost btn-sm"><input type="hidden" name="enquiryId" value={e.id} /></ActionForm>}
+              {user.role === "ADMIN" && (
+                <details className="rounded-xl border border-red-200 p-3" data-testid="delete-enquiry">
+                  <summary className="cursor-pointer text-sm font-semibold text-red-700">Delete</summary>
+                  <ActionForm action={deleteEnquiry} submit="Delete permanently" className="mt-2 grid gap-2" buttonClass="btn-sm btn border border-red-300 bg-white text-red-700 hover:bg-red-50 justify-self-start">
+                    <input type="hidden" name="enquiryId" value={e.id} />
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="sure" required className="size-4 accent-brand" /> Yes, delete this enquiry (spam or test). This can&apos;t be undone.</label>
+                  </ActionForm>
+                </details>
+              )}
             </div>
           </article>
         );

@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db, schema as s } from "@/db";
 import { requireUser } from "@/lib/auth";
+import { deleteEnquiries } from "@/lib/deletion";
 import { logActivity, notify } from "@/lib/activity";
 import { sendEmail } from "@/lib/email";
 
@@ -56,4 +57,13 @@ export async function reopenEnquiry(_: EnqState, fd: FormData): Promise<EnqState
   await logActivity(db, { actorId: user.id, action: "enquiry.reopened", entityType: "enquiry", entityId: enq.id, summary: `${user.name} reopened ${enq.reference}` });
   revalidatePath("/staff/enquiries");
   return { ok: `${enq.reference} reopened.` };
+}
+
+/** Administrators: permanently deletes an enquiry (for example spam from the website form). */
+export async function deleteEnquiry(_: EnqState, fd: FormData): Promise<EnqState> {
+  const admin = await requireUser(["ADMIN"]);
+  if (fd.get("sure") !== "on") return { error: "Tick the box to confirm." };
+  const n = await deleteEnquiries([String(fd.get("enquiryId") ?? "").slice(0, 36)], admin);
+  revalidatePath("/staff/enquiries");
+  return n ? { ok: "Enquiry deleted." } : { error: "This enquiry no longer exists." };
 }

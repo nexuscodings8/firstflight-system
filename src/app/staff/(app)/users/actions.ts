@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema as s } from "@/db";
@@ -12,6 +13,7 @@ import { logActivity } from "@/lib/activity";
 import { sendEmailResult, siteUrl } from "@/lib/email";
 import { sendStaffInvite } from "@/lib/staff-invite";
 import { createResetToken } from "@/lib/tokens";
+import { deleteUser } from "@/lib/deletion";
 import { label } from "@/lib/format";
 import type { Role } from "@/lib/permissions";
 
@@ -123,4 +125,20 @@ export async function changeRole(_: UserState, fd: FormData): Promise<UserState>
   });
   revalidatePath("/staff/users");
   return { ok: `${t.u.name} is now ${label(role)}. They need to sign in again.` };
+}
+
+/**
+ * Permanently deletes an account that has nothing to keep (for example a duplicate or spam sign-up, or a staff
+ * account created by mistake). Accounts with applications, payments or other records are refused: deactivate them.
+ */
+export async function deleteAccount(_: UserState, fd: FormData): Promise<UserState> {
+  const admin = await requireUser(["ADMIN"]);
+  const t = await target(admin, fd);
+  if ("error" in t) return { error: t.error };
+  if (String(fd.get("confirm") ?? "").trim().toLowerCase() !== t.u.email.toLowerCase()) return { error: `Type ${t.u.email} to confirm the permanent deletion.` };
+  const r = await deleteUser(t.u.id, admin);
+  if ("error" in r) return { error: r.error };
+  revalidatePath("/staff/users");
+  // The account's row disappears with it, so the confirmation is shown at the top of the list.
+  redirect(`/staff/users?deleted=${encodeURIComponent(t.u.email)}`);
 }

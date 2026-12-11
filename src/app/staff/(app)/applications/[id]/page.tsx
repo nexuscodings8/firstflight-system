@@ -40,6 +40,8 @@ import { ProgressForm, RequestDocumentForm, ReviewControls, UpdateForm } from "@
 
 import { HOLD_TEXT } from "@/lib/app-status";
 import { StatusHistory } from "@/components/status-history";
+import { DeleteApplication } from "@/components/delete-application";
+import { applicationBlockers } from "@/lib/deletion";
 
 export const metadata = { title: "Application" };
 
@@ -122,6 +124,7 @@ export default async function StaffApplication({ params }: { params: Promise<{ i
           </ol>
           {!history.length && <p className="mt-2 text-sm muted">No activity recorded yet.</p>}
         </section>
+            {user.role === "ADMIN" && <DeleteApplication id={app.id} reference={app.reference} blockers={await applicationBlockers(app.id)} />}
           </>,
         }}
       />

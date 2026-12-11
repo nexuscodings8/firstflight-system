@@ -5,15 +5,15 @@ import { requireUser } from "@/lib/auth";
 import { date, label } from "@/lib/format";
 import type { Role } from "@/lib/permissions";
 import { UserActionForm } from "@/components/user-action-form";
-import { changeRole, createStaff, resendInvite, resetPassword, setActive } from "./actions";
+import { changeRole, createStaff, deleteAccount, resendInvite, resetPassword, setActive } from "./actions";
 import { INVITE_STATUS_LABEL, INVITE_STATUS_TONE, staffInviteStatus, type TokenInfo } from "@/lib/activation-status";
 
 export const metadata = { title: "Users" };
 const ROLES: Role[] = ["ADMIN", "CONSULTANT", "FINANCE", "CONTENT_MANAGER", "CLIENT"];
 
-export default async function UsersPage({ searchParams }: { searchParams: Promise<{ role?: string; q?: string }> }) {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ role?: string; q?: string; deleted?: string }> }) {
   const me = await requireUser(["ADMIN"], "/staff/users");
-  const { role: r, q: rawQ } = await searchParams;
+  const { role: r, q: rawQ, deleted } = await searchParams;
   const q = (rawQ ?? "").trim().slice(0, 80);
   const role = ROLES.includes(r as Role) ? (r as Role) : undefined;
   const users = await db.select({ id: s.users.id, name: s.users.name, email: s.users.email, phone: s.users.phone, role: s.users.role, active: s.users.active, mustChangePassword: s.users.mustChangePassword, activatedAt: s.users.activatedAt, employeeNumber: s.users.employeeNumber, createdAt: s.users.createdAt })
@@ -26,6 +26,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   return (
     <div className="grid gap-6">
       <h1 className="text-[clamp(26px,3vw,36px)]">Users</h1>
+      {deleted && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">The account {deleted.slice(0, 120)} was permanently deleted. Its activity history is kept.</p>}
       <section className="card p-5">
         <h2 className="text-xl">Add a staff member</h2>
         <p className="mt-1 text-sm muted">They receive a welcome email with their employee number, role and a secure single-use link to create their own password. No password is shown or emailed. Clients create their own accounts on the website.</p>
@@ -77,6 +78,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                       <input type="hidden" name="userId" value={u.id} /><input type="hidden" name="active" value={u.active ? "false" : "true"} />
                     </UserActionForm>
                   </div>
+                  <details className="mt-3 rounded-xl border border-red-200 bg-red-50/40 p-3" data-testid="delete-account">
+                    <summary className="cursor-pointer text-sm font-semibold text-red-700">Delete this account permanently</summary>
+                    <p className="mt-2 text-sm">Only for an account that should never have existed: a duplicate, a spam sign-up, or a staff account created by mistake. Accounts with applications, payments, contracts or other records can&apos;t be deleted (deactivate them instead). This can&apos;t be undone.</p>
+                    <UserActionForm action={deleteAccount} submit="Delete permanently" className="mt-2 flex flex-wrap items-end gap-2" buttonClass="btn-sm btn border border-red-300 bg-white text-red-700 hover:bg-red-50">
+                      <input type="hidden" name="userId" value={u.id} />
+                      <div><label className="label" htmlFor={`del-${u.id}`}>Type {u.email} to confirm</label><input id={`del-${u.id}`} name="confirm" className="input min-h-9 py-1 text-sm" required autoComplete="off" /></div>
+                    </UserActionForm>
+                  </details>
                 </details>
               )}
             </li>
