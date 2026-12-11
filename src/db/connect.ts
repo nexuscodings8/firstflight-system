@@ -6,9 +6,11 @@ import * as schema from "./schema";
 import { withRelationalQueries } from "./rq";
 import "./mariadb-compat";
 
-export function createPool(url = process.env.DATABASE_URL) {
+export function createPool(url = process.env.DATABASE_URL, connectionLimit = 10) {
   if (!url) throw new Error("DATABASE_URL is not set.");
-  const pool = mysql.createPool({ uri: url, connectionLimit: 10, timezone: "Z", charset: "utf8mb4", supportBigNumbers: true, dateStrings: false });
+  // TCP keep-alive: a connection the network or the database dropped while the site was quiet is noticed, instead
+  // of failing the first page loaded afterwards.
+  const pool = mysql.createPool({ uri: url, connectionLimit, timezone: "Z", charset: "utf8mb4", supportBigNumbers: true, dateStrings: false, enableKeepAlive: true, keepAliveInitialDelay: 10_000 });
   pool.on("connection", (c) => { c.query("SET time_zone = '+00:00'"); });
   return pool;
 }
